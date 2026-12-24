@@ -95,7 +95,8 @@ async def test_queued_job_uses_submission_snapshot_and_effective_url(
     seen = {}
 
     async def execute(script, inputs, *args, **kwargs):
-        seen.update(code=script.code, inputs=inputs, headless=kwargs["headless"])
+        assert "headless" not in kwargs
+        seen.update(code=script.code, inputs=inputs)
         return "", {"snapshot": True}
 
     globals_mock = AsyncMock(return_value=({}, {}, {}, []))
@@ -122,18 +123,17 @@ async def test_queued_job_uses_submission_snapshot_and_effective_url(
         await db.commit()
         await db.refresh(script)
         task = await script_run_service.start_script_execution(
-            db, script, inputs={"url": "https://new.test"}, headless=False
+            db, script, inputs={"url": "https://new.test"}
         )
         execution_id = task.id
+        task.script_snapshot = {**task.script_snapshot, "headless": False}
         script.code = 'print("changed after enqueue")'
         script.start_url = "https://changed.test"
-        script.headless = True
         await db.commit()
     result = await script_run_service.run_script_execution(execution_id)
     assert result["status"] == "success"
     assert seen == {
         "code": 'print("saved")',
         "inputs": {"url": "https://new.test", "count": 2},
-        "headless": False,
     }
     assert globals_mock.call_args.args[1] == "https://new.test"

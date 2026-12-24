@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.engine.domains import normalize_domain
 from app.models.global_variable import GlobalVariable
+from app.services.account_binding_service import get_active_bindings
 from app.schemas.global_variable import GlobalVariableCreate, GlobalVariableUpdate
 
 
@@ -122,7 +123,7 @@ async def delete_global_variable(db: AsyncSession, var: GlobalVariable) -> None:
 
 
 async def get_active_globals_grouped(
-    db: AsyncSession, start_url: str = ""
+    db: AsyncSession, start_url: str = "", binding_ids: list[int] | None = None
 ) -> tuple[dict[str, str], dict[str, str], dict[str, str], list[dict]]:
     """确定性合并：通用 < 父域 < 具体域；同范围旧重复项按 ID 后者覆盖。"""
     host = extract_domain(start_url)
@@ -161,6 +162,37 @@ async def get_active_globals_grouped(
                     "path": "/",
                 }
             )
+    # 扫码绑定账号的登录态：Cookie 按绑定域名注入，localStorage 按起始 URL 的 origin 合并。
+    # 同作用域（Cookie 名 + 域名，或 localStorage 键）由绑定登录态覆盖手动全局变量。
+    # binding_ids 非空时只使用指定账号；留空时按域名匹配每个平台最早启用的绑定。
+    selected_ids = [int(i) for i in (binding_ids or [])]
+    bindings = await get_active_bindings(db, host, selected_ids)
+    if bindings:
+        bound_cookies: list[dict] = []
+        bound_storage: dict[str, str] = {}
+        for binding in bindings:
+            state = binding.storage_state or {}
+            for cookie in state.get("cookies", []):
+                if cookie.get("name"):
+                    bound_cookies.append(dict(cookie))
+            for origin in state.get("origins", []):
+                origin_host = extract_domain(origin.get("origin", ""))
+                if not selected_ids and origin_host != host:
+                    continue
+                for item in origin.get("localStorage", []):
+                    if item.get("name"):
+                        bound_storage[item["name"]] = str(item.get("value", ""))
+        if bound_cookies:
+            merged = {
+                (c["name"], (c.get("domain") or host).lstrip(".").lower()): c
+                for c in cookies
+            }
+            for cookie in bound_cookies:
+                merged[
+                    (cookie["name"], (cookie.get("domain") or host).lstrip(".").lower())
+                ] = cookie
+            cookies = list(merged.values())
+        storage = {**storage, **bound_storage}
     return headers, variables, storage, cookies
 
 

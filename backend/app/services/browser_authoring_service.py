@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
-from app.engine.browser import BrowserResource, launch_browser
+from app.engine.browser import BROWSER_ENGINE, BrowserResource, launch_browser
 from app.config import settings
 from app.engine.collection import CollectionRuntime, create_collection_context
 
@@ -21,7 +21,6 @@ class BrowserSession:
     browser: object
     page: object
     credentials_applied: bool
-    engine: str = "playwright"
     touched: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     resource: BrowserResource | None = None
@@ -75,7 +74,9 @@ class BrowserSessions:
                             db, url
                         )
                     )
-            resource = await launch_browser(await get_browser_options(), headless=True)
+            options = await get_browser_options()
+            options = await options.resolve_identity()
+            resource = await launch_browser(options)
             p = resource
             browser = None
             try:
@@ -83,6 +84,7 @@ class BrowserSessions:
                 context, collection = await create_collection_context(
                     browser, settings.collection_policy(), headers=headers,
                     cookies=cookies, local_storage=storage, start_url=url, timeout=10000,
+                    browser_options=options,
                 )
                 page = await context.new_page()
                 page.set_default_timeout(10000)
@@ -93,7 +95,6 @@ class BrowserSessions:
                     browser,
                     page,
                     bool(headers or storage or cookies),
-                    engine=resource.engine,
                     resource=resource,
                     collection=collection,
                 )
@@ -113,7 +114,7 @@ class BrowserSessions:
             "url": session.page.url,
             "title": await session.page.title(),
             "credentials_applied": session.credentials_applied,
-            "browser_engine": session.engine,
+            "browser_engine": BROWSER_ENGINE,
             **data,
         }
 

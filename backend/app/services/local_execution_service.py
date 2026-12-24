@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import settings
 from app.database import AsyncSessionLocal
+from app.engine.media_scan import PUBLIC_DEEP_TIMEOUT, public_deep_execution
 from app.models.execution import Execution
 
 
@@ -180,9 +181,15 @@ class LocalExecutor:
         try:
             from app.services.script_run_service import run_script_execution
 
+            timeout = settings.script_execution_timeout
+            if self.run_job is None:
+                async with self.session_factory() as db:
+                    snapshot = await db.scalar(select(Execution.script_snapshot).where(Execution.id == execution_id))
+                if public_deep_execution((snapshot or {}).get("media_scan")):
+                    timeout = PUBLIC_DEEP_TIMEOUT
             await asyncio.wait_for(
                 (self.run_job or run_script_execution)(execution_id),
-                timeout=settings.script_execution_timeout + 30,
+                timeout=timeout + 30,
             )
         except asyncio.CancelledError:
             await self._record_failure(

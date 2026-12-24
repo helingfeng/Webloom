@@ -32,6 +32,8 @@ let frameTimer: number | null = null
 let frameLoading = false
 let frameExecId = 0
 
+const statusText = computed(() => ({ success: '成功', failed: '失败', running: '运行中', pending: '排队中' } as Record<string, string>)[props.execution?.status ?? ''] ?? props.execution?.status ?? '')
+
 const statusType = computed(() => {
   if (!props.execution) return ''
   const map: Record<string, string> = {
@@ -204,20 +206,15 @@ watch(dialogVisible, (visible) => {
 </script>
 
 <template>
-  <el-dialog
-    v-model="dialogVisible"
-    title="执行结果"
-    width="70%"
-    destroy-on-close
-  >
+  <el-dialog v-model="dialogVisible" title="执行详情" width="min(1000px, 94vw)" destroy-on-close class="execution-dialog">
     <div v-if="execution" class="execution-panel">
       <div class="execution-meta">
         <el-descriptions :column="3" border>
-          <el-descriptions-item label="执行 ID">{{ execution.id }}</el-descriptions-item>
+          <el-descriptions-item label="执行 ID">#{{ execution.id }}</el-descriptions-item>
           <el-descriptions-item label="状态">
             <el-tag :type="statusType">
               <el-icon v-if="isRunning" class="is-loading"><Loading /></el-icon>
-              {{ execution.status }}
+              {{ statusText }}
             </el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="模式">{{ execution.mode }}</el-descriptions-item>
@@ -226,31 +223,27 @@ watch(dialogVisible, (visible) => {
         </el-descriptions>
       </div>
 
-      <el-divider />
-
       <div v-if="frameVisible" class="execution-section">
-        <h4>
-          实时画面
-          <el-tag size="small" type="danger" effect="dark" class="live-tag">LIVE</el-tag>
-        </h4>
+        <h4 class="execution-section-title"><span>实时画面</span><el-tag size="small" type="danger" effect="dark" class="live-tag">LIVE</el-tag></h4>
         <div class="frame-wrap">
           <img v-if="liveFrameUrl" :src="liveFrameUrl" class="frame-block" alt="浏览器实时画面" />
           <div v-else class="frame-placeholder">正在连接浏览器画面...</div>
         </div>
       </div>
 
-      <div class="execution-section">
-        <h4>输入参数</h4>
-        <pre class="json-block">{{ JSON.stringify(execution.inputs, null, 2) }}</pre>
+      <div class="execution-grid">
+        <div class="execution-section">
+          <h4 class="execution-section-title">输入参数</h4>
+          <pre class="json-block">{{ JSON.stringify(execution.inputs, null, 2) }}</pre>
+        </div>
+        <div class="execution-section">
+          <h4 class="execution-section-title">输出结果</h4>
+          <pre class="json-block">{{ formattedOutputs }}</pre>
+        </div>
       </div>
 
       <div class="execution-section">
-        <h4>输出结果</h4>
-        <pre class="json-block">{{ formattedOutputs }}</pre>
-      </div>
-
-      <div class="execution-section">
-        <h4>执行日志</h4>
+        <h4 class="execution-section-title">执行日志</h4>
         <pre ref="logBlockRef" class="log-block">{{ displayLogs }}</pre>
       </div>
     </div>
@@ -258,74 +251,19 @@ watch(dialogVisible, (visible) => {
 </template>
 
 <style scoped>
-.execution-meta {
-  margin-bottom: 20px;
-}
-
-.execution-section {
-  margin-bottom: 20px;
-}
-
-.execution-section h4 {
-  margin: 0 0 10px 0;
-  color: #333;
-}
-
-.json-block, .log-block {
-  background-color: #f5f7fa;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
-  padding: 12px;
-  margin: 0;
-  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-all;
-  max-height: 300px;
-  overflow-y: auto;
-}
-
-.log-block {
-  background-color: #1e1e1e;
-  color: #d4d4d4;
-}
-
-.live-tag {
-  margin-left: 8px;
-  vertical-align: middle;
-}
-
-.frame-wrap {
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
-  background-color: #1e1e1e;
-  min-height: 200px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-
-.frame-block {
-  display: block;
-  width: 100%;
-  max-height: 480px;
-  object-fit: contain;
-}
-
-.frame-placeholder {
-  color: #909399;
-  font-size: 13px;
-  padding: 60px 0;
-}
-
-.is-loading {
-  animation: rotating 2s linear infinite;
-  margin-right: 5px;
-}
-
-@keyframes rotating {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
+.execution-panel { display:flex; flex-direction:column; gap:16px; }
+.execution-meta { margin:0; }
+.execution-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.execution-section { min-width:0; margin:0; }
+.execution-section-title { display:flex; align-items:center; gap:7px; margin:0 0 8px; color:#274c43; font-size:12px; font-weight:600; }
+.json-block,.log-block { margin:0; padding:13px 14px; border-radius:11px; font-family:var(--wb-font-mono); font-size:11px; line-height:1.7; white-space:pre-wrap; word-break:break-all; max-height:280px; overflow:auto; }
+.json-block { border:1px solid #dfece9; background:#f6faf9; color:#36584f; }
+.log-block { background:#14332c; color:#d3eee5; min-height:130px; }
+.live-tag { margin-left:3px; vertical-align:middle; }
+.frame-wrap { border:1px solid #d7e7e3; border-radius:12px; background:#14332c; min-height:200px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
+.frame-block { display:block; width:100%; max-height:480px; object-fit:contain; }
+.frame-placeholder { color:#84a69c; font-size:12px; padding:60px 0; }
+.is-loading { animation:rotating 2s linear infinite; margin-right:4px; }
+@keyframes rotating { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
+@media(max-width:760px) { .execution-grid { grid-template-columns:1fr; } }
 </style>

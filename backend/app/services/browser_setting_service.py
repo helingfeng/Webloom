@@ -1,64 +1,32 @@
-"""数据库开关优先于环境默认值；跨 API、MCP、worker 即时读取，不缓存。"""
+"""每次启动浏览器时读取所选客户端配置。"""
 
-from dataclasses import replace
-
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.config import settings
 from app.database import AsyncSessionLocal
 from app.engine.browser import BrowserOptions
-from app.models.browser_setting import BrowserSetting
-from app.schemas.browser_setting import BrowserSettingOut
-
-
-async def _get_options(db: AsyncSession) -> BrowserOptions:
-    enabled = await db.scalar(
-        select(BrowserSetting.cloakbrowser_enabled).where(BrowserSetting.id == 1)
-    )
-    options = settings.browser_options()
-    if enabled is None:
-        return options
-    return replace(options, engine="cloakbrowser" if enabled else "playwright")
+from app.services.browser_proxy_service import pick_proxy_profile
 
 
 async def get_browser_options() -> BrowserOptions:
     async with AsyncSessionLocal() as db:
-        return await _get_options(db)
-
-
-def _status(options: BrowserOptions) -> BrowserSettingOut:
-    return BrowserSettingOut(
-        **options.public_status(),
-        cloakbrowser_enabled=options.engine == "cloakbrowser",
+        profile = await pick_proxy_profile(db)
+    if profile is None:
+        return BrowserOptions()
+    return BrowserOptions(
+        proxy_url=profile.proxy_url,
+        window_mode=profile.window_mode,
+        user_agent=profile.user_agent,
+        accept_language=profile.accept_language,
+        locale=profile.locale,
+        timezone=profile.timezone,
+        viewport_width=profile.viewport_width,
+        viewport_height=profile.viewport_height,
+        screen_width=profile.screen_width,
+        screen_height=profile.screen_height,
+        device_scale_factor=profile.device_scale_factor,
+        is_mobile=profile.is_mobile,
+        has_touch=profile.has_touch,
+        navigator_platform=profile.navigator_platform,
+        hardware_concurrency=profile.hardware_concurrency,
+        device_memory=profile.device_memory,
+        color_scheme=profile.color_scheme,
+        extra_http_headers=profile.extra_http_headers,
     )
-
-
-async def get_browser_setting(db: AsyncSession) -> BrowserSettingOut:
-    return _status(await _get_options(db))
-
-
-async def update_browser_setting(db: AsyncSession, enabled: bool) -> BrowserSettingOut:
-    options = replace(
-        settings.browser_options(), engine="cloakbrowser" if enabled else "playwright"
-    )
-    status = _status(options)
-    if enabled and not status.ready:
-        raise ValueError("无法启用 CloakBrowser：请先安装依赖并配置许可证")
-
-    # 固定主键 upsert，首次并发保存也不会重复创建设置。
-    if db.get_bind().dialect.name == "mysql":
-        from sqlalchemy.dialects.mysql import insert
-
-        statement = insert(BrowserSetting).values(id=1, cloakbrowser_enabled=enabled)
-        statement = statement.on_duplicate_key_update(cloakbrowser_enabled=enabled)
-    else:
-        from sqlalchemy.dialects.sqlite import insert
-
-        statement = insert(BrowserSetting).values(id=1, cloakbrowser_enabled=enabled)
-        statement = statement.on_conflict_do_update(
-            index_elements=["id"], set_={"cloakbrowser_enabled": enabled}
-        )
-    await db.execute(statement)
-    await db.commit()
-    return status

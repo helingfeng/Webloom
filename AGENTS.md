@@ -1,14 +1,14 @@
 # AGENTS.md
 
-采织（Webloom）架构指引。以 MCP 为主入口的网页数据采集平台：创作、验证并保存 Playwright Python 脚本，发布采集接口，查看任务与结果数据；数据源与数据视图继续提供管理能力。
+采织（Webloom）架构指引。以 MCP 为主入口的网页数据采集平台：创作、验证并保存 Playwright Python 脚本，运行采集任务，查看结果数据；数据源与数据视图继续提供管理能力。
 
-品牌口号：让网页信息，织成可用数据。Logo 唯一源文件为 `frontend/public/brand-mark.svg`，导航、首页、调用门户通过 `BrandIdentity.vue` 复用，浏览器 SVG favicon 同源；PNG 与 ICO 为该 SVG 的导出资源，修改时同步导出。主题色位于 `frontend/src/assets/brand.css`。
+品牌口号：让网页信息，织成可用数据。Logo 唯一源文件为 `frontend/public/brand-mark.svg`，导航和首页通过 `BrandIdentity.vue` 复用，浏览器 SVG favicon 同源；PNG 与 ICO 为该 SVG 的导出资源，修改时同步导出。主题色位于 `frontend/src/assets/brand.css`。
 
 ## 1. 项目概览
 
 前后端分离的本地单用户平台：
 
-- **backend/** — FastAPI + SQLAlchemy 2.0 (async)，默认 SQLite、可选 MySQL。负责脚本/采集接口/任务/执行记录/全局变量/数据源/数据视图的 CRUD，通过子进程运行 Playwright Python 脚本并收集结果；内嵌 MCP 服务。
+- **backend/** — FastAPI + SQLAlchemy 2.0 (async)，默认 SQLite、可选 MySQL。负责脚本/任务/执行记录/全局变量/数据源/数据视图的 CRUD，通过子进程运行 Playwright Python 脚本并收集结果；内嵌 MCP 服务。
 - **frontend/** — Vue 3 + TypeScript + Element Plus + Pinia+ Monaco（代码/SQL 编辑器）。开发时由 Vite 代理 `/api`、`/storage` 到后端（含 WebSocket）。
 
 核心执行流：前端点击运行 → `POST /api/scripts/{id}/run` 立即返回 execution_id → 后台任务将用户代码嵌入 `SCRIPT_TEMPLATE`（`backend/app/engine/runner.py`）→ 子进程执行 → stdout 逐行经 WebSocket `/api/ws/executions/{id}` 推送到前端 → 前端同时每秒轮询 execution 状态直到结束。
@@ -27,12 +27,33 @@
 - **日志流（LogBus）**：默认 local 模式不连接 Redis，直接使用数据库增量推送；Redis 模式的 worker 内 `services/log_bus.py::ExecutionLogBus` 每行分配递增 seq（1 seq = 1 行，行尾强制 `\n`），经 Redis pub/sub（channel `exec:logs:{id}`，内部 JSON 含 seq/eof 控制消息）实时分发 + 每 1s 增量 `CONCAT` 落库 `executions.logs`（Text 64KB 超限时自动停落库，实时流不受影响）。API 进程 `services/log_stream_service.py` 先订阅再从 DB 重放、seq 对齐去重补洞，EOF（终态落库后发布）触发收尾；Redis 不可用自动退化为 DB 轮询。对前端 WS 消息保持纯文本日志行。
 - **MySQL 迁移**：无 Alembic。`database.py` 的 `init_db()` 在 `create_all` 后对已有表做幂等 `ALTER TABLE ... ADD COLUMN`（`_migrate` 内先 `inspect` 检查列是否存在）。新建表无需迁移，仅给已有表加列时写 ALTER 块。平台主库默认 SQLite、可选 MySQL，`_migrate` 裸 SQL 必须双方言兼容：标识符统一反引号（`usage`/`key`/`database` 等为 MySQL 保留字），索引用 `inspector.get_indexes()` 判断后再 `CREATE INDEX`（MySQL 不支持 `IF NOT EXISTS`）。建表 DDL 由 `backend/scripts/gen_mysql_ddl.py` 从模型生成到 `backend/mysql_ddl.sql`（改模型后必须重新生成；模型列须带 `comment`，主键/ID 列用 `BigIntUnsigned`）。
 
-### 开放平台
+### 浏览器代理
 
-- **模型与凭证**：`models/open_platform.py` 两表——`open_apps`（App Key `fk*` 唯一 + Secret，Secret 明文存但**列表接口不回传**，仅创建/详情/重新生成返回）、`open_api_logs`（每次开放调用留痕，含认证失败；`execution_id` 关联采集触发）。
-- **签名认证**（`open_app_service.authenticate_request`）：头 `X-App-Key` / `X-Timestamp` / `X-Sign`；`X-Sign = HMAC-SHA256(secret, "{METHOD}\n{完整路径含/open}\n{timestamp}\n{sha256_hex(body)}")` 小写 hex；时间窗 `open_api_sign_ttl_seconds`（±300s）；恒时比较；签名只覆盖 path **不含 query**。认证失败也落日志。
-- **内置采集接口**（`/open/api/v1/collect/*`，固定开放）：`POST trigger`（传 `url` + `script_id`，url 强制合入 `inputs.url`，复用 `start_script_execution` 入队，QueueUnavailable → 503）；`GET result?execution_id=`（**归属校验**：只能查本应用触发的执行，从 `open_api_logs` 反查）；`GET tasks`（本应用最近触发任务，最多 50 条）。
-- **管理端与前端**：`routers/open_platform.py` 导出 3 个 router（挂 `/api/open-apps`、`/api/open-logs`、`/open`）；前端菜单组「开放平台」包含采集接口、采集任务与数据、开放应用、调用日志、接入文档，AppLayout 的 menuItems 用 `children` + `el-sub-menu` 渲染分组。
+- `models/browser_proxy.py`：`browser_proxies`（网络代理 + 绑定客户端身份：UA/Accept-Language/locale/IANA 时区/navigator.platform/视口/屏幕/DPR/CPU/设备内存/移动端/触屏/配色/附加请求头；密码明文存本地库但 `BrowserProxyOut` 只回传 `has_password`）、`browser_proxy_settings` 固定单行（`enabled` 默认 true、`strategy` random/round_robin 默认 round_robin、`cursor` 轮询游标）。
+- 每个客户端用 `proxy_enabled` 选择代理或直连，存量配置默认启用代理。直连客户端仍按 `enabled` 参与轮询/随机并应用身份设置，创建时可省略代理主机。窗口模式仅在客户端配置（`window_mode`），可选有窗口、无头或场景默认。默认录制有窗口，其余场景无头。录制需要浏览器窗口。脚本、运行请求与 MCP 工具不再配置窗口模式，旧任务中的设置会被忽略。
+- `services/browser_proxy_service.py::pick_proxy_profile(db)` 按全局策略返回整套代理与客户端身份；`browser_setting_service.get_browser_options()` 每次启动浏览器前调用（健康与 MCP 状态查询不读取客户端池），再由 `BrowserOptions.resolve_identity()` 补齐 UA 等客户端信息。`engine/browser.py` 用 `playwright_proxy_config` 转为 Playwright launch proxy 参数。所有 context 统一经 `create_browser_context()` 注入 UA、locale、时区、视口、DPR、platform、CPU、设备内存、配色和附加请求头，脚本/全局 Header 同名项优先。探索、试跑、正式执行、录制、账号绑定与探针均生效。
+- 路由 `/api/browser-proxies`：CRUD + `GET/PUT /settings`；前端菜单「浏览器代理」（`BrowserProxiesView.vue`）管理代理列表、新增/编辑/删除与策略配置。
+- 修改后运行 `tests/test_browser_proxies.py`。
+
+### 账号绑定（扫码授权）
+
+- `models/account_binding.py` 的 `account_bindings` 表支持同一平台多个账号。每条绑定独立保存 Playwright `storage_state`、账号 ID 和昵称，仅回传元数据。已填写的账号 ID 在同一平台内唯一。SQLite 旧表迁移移除平台唯一约束并保留原绑定 ID，MySQL 替换唯一索引。
+- `services/account_binding_service.py` 内置媒体平台列表（抖音创作者平台/抖音/小红书/哔哩哔哩/视频号），`start_binding_session` 用配置的浏览器（viewport 1280x860、device_scale_factor=2）+ screencast 高清实时帧（JPEG 88、最大 1600px、临时文件原子替换）打开登录页。等待登录与等待确认各限时 5 分钟，单平台并发互斥。
+- 扫码弹窗为内置浏览器：前端按 viewport 坐标换算把鼠标移动/按下/抬起/点击/滚轮、文字输入与按键经 `POST /binding-sessions/{id}/input` 转发到 Playwright 页面。登录时由 `account_profile.py` 监听平台页面本身加载的当前账号资料响应，仅提取账号 ID 和名称。资料完整时自动保存，缺失时通过 `POST /binding-sessions/{id}/confirm` 补齐并持久化。指定 `binding_id` 时只更新对应绑定，账号 ID 不一致会拒绝更新。
+- 脚本绑定账号：`scripts.binding_ids`（JSON，默认空）指定脚本固定使用的账号绑定 ID，每个平台最多一个；为空时按起始 URL 域名匹配各平台最早绑定且启用的账号。`get_active_globals_grouped(db, start_url, binding_ids)` 在 binding_ids 非空时只注入所选启用绑定（忽略域名匹配，localStorage 不按 host 限制），全局 header/variable 仍生效；执行快照包含 binding_ids，试跑、MCP create_script/update_script 同步支持；脚本编辑页「使用账号绑定」多选（依赖「继承全局配置」开关）。
+- 探针保活：`account_bindings` 增加 `probe_enabled`/`last_probe_at`/`last_probe_status`/`last_probe_error`，全局设置存 `account_probe_settings`（固定单行，默认开启、间隔 300 秒 = 5 分钟，可配 30~86400 秒）。应用 lifespan 启动 `start_probe_loop()`，每 10 秒检查到期绑定，以保存登录态访问平台探测页并回写刷新 Cookie/localStorage。视频号探测作品管理页并核对页面返回的账号 ID，扫码绑定继续使用登录页；失效标记 invalid 待重新绑定。接口：`GET/PUT /api/account-bindings/probe-settings`、`POST /{id}/probe`、`POST /probe-now`、`PUT /{id}` 可改 `probe_enabled`。前端账号绑定页有探针设置卡片与每行探针开关/状态/立即探测。
+- 路由 `/api/account-bindings`：platforms、绑定列表/启停/解绑、`binding-sessions` 启动/查询/取消/`frame` 实时画面；前端菜单「账号绑定」。
+- 注入：`global_variable_service.get_active_globals_grouped` 按起始 URL 域名合并启用绑定（同作用域绑定 Cookie/localStorage 覆盖手动全局变量），探索、试跑、正式执行、录制自动生效。
+
+### 媒体数据与平台采集
+
+- `models/media.py` 五张表：`media_accounts`（按平台账号 ID 汇总，未识别时使用绑定 ID）、`media_works`（按账号 + 作品 ID 幂等更新）、`media_schedule_tasks`、`media_task_runs`、`media_dashboards`。脚本执行成功后自动把 `OUTPUTS["items"]` 入库（`script_run_service` 独立会话调用 `media_service.ingest_execution`，失败不影响执行结果）；输出可附带 `OUTPUTS["account"]`（account_id/account_name/avatar_url/bio/follower_count/following_count）与 `OUTPUTS["account_total"]` 回填账号资料。入库时采集到的账号 ID/昵称会回填到尚未识别的账号绑定；`sync_accounts_from_bindings` 不会用绑定里的空值覆盖已采集资料。
+- 采集脚本模板 `SCRIPT_TEMPLATES`：抖音创作者平台（`douyin_creator_works`，滚动监听 `janus/douyin/creator/pc/work_list`）、抖音主站（`douyin_works`，`www.douyin.com/user/self` 监听 `aweme/v1/web/aweme/post/` 与 `user/profile/self`）、哔哩哔哩创作中心（`bilibili_creator_works`，经 `COLLECT.fetch_json` 分页调用 `member.bilibili.com/x/web/archives` 视频接口与 `opus/creationlist` 图文接口，`x/web-interface/nav` 取账号资料）、小红书创作者平台（`xiaohongshu_creator_notes`，`/new/note-manager` 监听 `note/user/posted` 并页面内请求 `personal_info`；列表接口需要页面签名，不能直接请求）、微信视频号助手（`weixin_channels_works`，`/platform/post/list` 监听 `post/post_list`，登录态失效时提示重新扫码）、通用模板。模板代码均需通过 `validate_script_code`。
+- 抖音主站公开账号由 `POST /api/media/accounts/public/douyin` 按规范化个人主页链接添加，创建不继承登录态的脚本及定时任务。采集只读取主页公开返回的资料与作品，按主页标识归属，取得平台 UID 后可复用已有媒体账号。公开内容受平台可见性限制。
+- 作品封面统一写入 `OUTPUTS["items"][].cover_url`，内置模板与入库共用 `engine/media_cover.py` 提取 HTTP(S) 封面链接。复采有封面就更新，缺失时保留已入库封面；作品列表和详情展示。
+- `POST /api/media/platform-collection/setup`（`provision_platform_collection`）在共享「媒体采集」空间为每个启用绑定创建或复用脚本与 360 分钟间隔定时任务。管理应用启动时合并旧平台空间，保留脚本、任务与运行记录 ID；`last_probe_status == "invalid"` 的平台任务先停用，重新扫码后手动启用。同平台已有指定该绑定的脚本时直接复用，避免重复创建。
+
+- 定时运行内置媒体脚本用 `MEDIA_SCAN` 注入该账号的采集计划。平时在确认时间顺序后，连续两个不同页面仅含已入库作品即停止，按任务配置的间隔安排历史深扫（默认每 7 天，支持单独关闭）。任务的 `collection_state` 在成功入库后推进，未完成会保留查新边界并扩大发布平台允许的单轮翻页预算。哔哩哔哩深扫支持按列表续页，页面滚动或顺序翻页的平台从头重扫。抖音公开主页「立即深扫」单轮最多收录 10,000 条，保留站点访问间隔和冷却保护。普通手动运行沿用脚本的 `max_pages`，不推进定时进度。
 
 ### 数据源与数据视图
 
@@ -103,7 +124,7 @@ npm run test:unit  # vitest
 - 前端 Vue 3 `<script setup lang="ts">` 组合式 API；组件间通过 props/emit 通信，跨页面状态用 Pinia store。
 - 命名：后端文件 snake_case，前端组件 PascalCase；API 路径 kebab-case（如 `/api/global-variables`）。
 - 前端时间统一用 `@/utils/format.ts` 的 `formatDateTime`（`Y-m-d H:i:s`）格式化。
-- 模板字符串替换用唯一占位符（`__HEADLESS__`、`__USER_CODE__`）+ `.replace()`，**禁止**用 `str.format()`（用户代码中的 `{}` 会冲突）。
+- 模板字符串替换用唯一占位符（`__TIMEOUT__`、`__USER_CODE__`）+ `.replace()`，**禁止**用 `str.format()`（用户代码中的 `{}` 会冲突）。
 - 分页接口约定：查询参数 `skip/limit`，响应 `{items, total}`；ORM → 出参统一走现成 Pydantic schema（`model_validate(...).model_dump(mode="json")`）。
 - 后端无 logging 惯例，用户可见错误用返回值（如 `QueryResult.error`）或 `HTTPException`/`ToolError` 传递文案。
 
@@ -125,7 +146,7 @@ npm run test:unit  # vitest
 
 ## 6. 配置
 
-- 后端配置集中在 `backend/app/config.py`（pydantic-settings），支持 `backend/.env` 覆盖（样例见 `.env.example`）。关键项：`headless`（浏览器是否无头）、`playwright_timeout`、`script_execution_timeout`、`sql_query_timeout`（30s）、`sql_max_rows`（1000）、`database_url`（默认 SQLite 文件库，MySQL 可选；MySQL URL 驱动后缀须为 `+aiomysql`，裸 `mysql://` 不支持）；执行后端：`execution_backend`（默认 local，可选 redis）；Redis 模式的 `redis_url`（默认 `redis://127.0.0.1:6379/0`，本机 `.env` 使用 6379 并配置认证）、`max_concurrent_executions`（默认 5）；数据采集：`cache_ttl_seconds`（30s）、`datasource_pool_size`/`datasource_max_overflow`（5/10）、`database_pool_size`/`database_max_overflow`（20/40，主库连接池仅 MySQL 方言生效）。
+- 后端配置集中在 `backend/app/config.py`（pydantic-settings），支持 `backend/.env` 覆盖（样例见 `.env.example`）。关键项：`playwright_timeout`、`script_execution_timeout`、`sql_query_timeout`（30s）、`sql_max_rows`（1000）、`database_url`（默认 SQLite 文件库，MySQL 可选；MySQL URL 驱动后缀须为 `+aiomysql`，裸 `mysql://` 不支持）；执行后端：`execution_backend`（默认 local，可选 redis）；Redis 模式的 `redis_url`（默认 `redis://127.0.0.1:6379/0`，本机 `.env` 使用 6379 并配置认证）、`max_concurrent_executions`（默认 5）；数据采集：`cache_ttl_seconds`（30s）、`datasource_pool_size`/`datasource_max_overflow`（5/10）、`database_pool_size`/`database_max_overflow`（20/40，主库连接池仅 MySQL 方言生效）。
 - 平台主库默认 SQLite（`storage/webloom.db`），可选 MySQL；MySQL 建表 DDL 在 `backend/mysql_ddl.sql`；SQLite 存量数据经 `backend/scripts/migrate_sqlite_to_mysql.py` 一次性迁入（MySQL 侧已有数据的表自动跳过）。`backend/storage/app.db` 为历史 SQLite 存量，不再被服务读写。引擎已带 `pool_pre_ping`/`pool_recycle=3600` 防 MySQL 长连接被 `wait_timeout` 掐断。
 - 前端 Vite 代理配置在 `frontend/vite.config.ts`：`/api` 代理需带 `ws: true`（WebSocket 日志推送依赖）。
 - 数据库/存储均在 `backend/storage/`（历史 app.db、scripts/）；`app/skills/` 目录预留存放 Skill 模板 JSON。
@@ -145,16 +166,7 @@ npm run test:unit  # vitest
 - 完整应用和最小 MCP 入口都通过 lifespan 启停执行器；文件锁 `storage/local-executor.lock` 防止同一存储目录重复启动。仅单进程 `--workers 1`，不要同时启动完整应用与最小 MCP。服务重启将 running 标为 failed，pending 脚本自动继续，历史非脚本任务失败停用；停止服务会取消正在执行的子进程并留痕，排队记录保留。
 - 本地/Redis 共用 `script_run_service`、脚本提交快照、超时与临时文件清理。执行外部脚本前释放读事务，避免 SQLite WAL 旧快照升级写事务失败。
 - 数据库类型和执行后端相互独立。显式 `EXECUTION_BACKEND=redis` 才连接 Redis、运行独立 worker；Redis 故障不得静默切换成本地重复执行。主库连接信息只在 backend/.env 中配置，不对已有本机库自动迁移或替换。
-- `tests/test_local_execution.py` 验证并发、防重、恢复、停止、进程锁与无 Redis 日志；`tests/test_local_platform.py` 用独立临时 SQLite、真实服务与 Chromium 验证 API/开放接口/MCP 持久执行和重启后取数，不依赖 MySQL/Redis 服务。
-
-## 采集接口发布主路径
-
-- `models/collector.py` 的 `collectors` / `collector_tasks` 保存发布配置、应用授权与持久任务归属，后者不依赖调用日志；新增表已同步 mysql_ddl.sql。
-- `services/collector_service.py` 统一发布、参数契约、幂等提交、查询与数据分页；路由位于 `routers/collectors.py`，管理端 `/api/collectors`、`/api/collector-tasks`，外部 `/open/v1/collectors`、`/open/v1/tasks`，通过开放 router 注册。
-- 外部支持 Bearer `AppKey.AppSecret` 与原 HMAC；幂等键由 `Idempotency-Key` 指定，归属与 Execution 在同一事务内提交后入队。Task 列表不加载 outputs/inputs。
-- 前端 `/collectors` 发布与调试，`/collector-tasks` 数据查看，`/collection-portal` 为无管理导航的独立调用体验页（凭证仅存内存，所有请求走 /open）。Vite 已代理 /open。
-- 新任务归属不随清空日志丢失；旧版入口保留兼容但不做任务迁移。脚本更新影响绑定接口的新任务；执行记录有提交快照，但当前没有独立的接口发布版本。更多边界见 docs/collector-platform.md。
-- 采集接口发布、开放应用与授权配置仅通过管理后台提供；MCP 不暴露发布平台相关工具，仅保留脚本创作、验证、执行及全局变量管理。
+- `tests/test_local_execution.py` 验证并发、防重、恢复、停止、进程锁与无 Redis 日志；`tests/test_local_platform.py` 用独立临时 SQLite、真实服务与 Chromium 验证 API/MCP 持久执行和重启后取数，不依赖 MySQL/Redis 服务。
 
 ## 已移除的功能
 
@@ -162,26 +174,22 @@ npm run test:unit  # vitest
 - 不执行 DROP TABLE：旧库的历史表与执行记录原样保留，新库不再创建这些表。历史执行详情仍可读取；空间删除仅检查当前脚本。
 - worker 仅注册脚本任务；恢复时将非脚本 pending 执行标记为已停用并清理队列，禁止历史任务误执行成同 ID 的脚本。
 
-- 采集接口支持 DELETE /api/collectors/{id} 移除：collectors.archived 归档，enabled=false；列表和新调用排除归档接口，历史任务仍关联原记录。移除后释放脚本删除限制，但保留唯一 slug，禁止复用旧调用地址。已有数据库的 archived 列由 init_db 幂等补齐。
-
-- 接口代理模块已移除：不再提供 /api/open-apis 和 /open 通用转发，也不创建 open_apis 表；旧库中的历史规则保留但不会读取。开放服务仅提供明确注册的采集端点、应用和日志功能。
+- 开放平台的采集接口发布、应用、调用日志与调用门户已移除。已有数据库中的 `collectors`、`collector_tasks`、`open_apps`、`open_api_logs` 和早期代理表原样保留。历史脚本执行仍可通过执行记录查询。
 
 ## 参数与全局配置一致性
 
-- `engine/parameters.py` 统一输入定义规范化、默认值合并、必填与类型校验，REST、MCP 试跑、开放采集复用；未声明的输入拒绝，旧字符串数字/布尔默认值兼容规范化，运行实参要求原生类型。
+- `engine/parameters.py` 统一输入定义规范化、默认值合并、必填与类型校验，REST 与 MCP 试跑复用；未声明的输入拒绝，旧字符串数字/布尔默认值兼容规范化，运行实参要求原生类型。
 - `effective_start_url` 使用非空 INPUTS.url 优先于脚本 start_url，runner 的 START_URL、Cookie 域和全局配置域名匹配统一使用该地址。Header 名大小写不敏感，输入覆盖同名全局 Header。
 - 全局配置按通用、父域、具体域顺序合并；旧重复项同范围按 ID 后者覆盖，新建/修改拒绝同类型同名同域配置。域名规范化在 engine/domains.py，忽略端口，支持粘贴 URL。
 - 全局变量列表与写入响应不含 value，仅 has_value；GET /api/global-variables/{id} 显式读取原值。PUT 支持部分更新，未传 value 保留，传空字符串清空。
 - Execution.script_snapshot 保存提交时的脚本、输入定义与浏览器配置，worker 不再读取后续修改的代码；历史空快照任务兼容旧读取路径。该字段不经 ExecutionOut 或外部 API 返回。
 - 页面「保存并运行」先持久化当前编辑内容，再提交真实输入；数字/布尔/敏感参数共用 ParameterValue，未指定值不传。自动 Mock 从页面移除，仅兼容旧 API 显式请求；默认 manual。
 
-## 浏览器提供方
+## 浏览器运行
 
-- app/engine/browser.py 统一 Playwright / CloakBrowser 启动和资源清理；探索、录制及 runner 模板全部走该层。用户脚本的 page/context/browser 与 expect 保持兼容。
-- `browser_settings` 固定单行保存 CloakBrowser 开关，后台 MCP 服务页经 `GET/PUT /api/mcp/browser-settings` 管理；`browser_setting_service.get_browser_options` 在每次启动浏览器前读取数据库，API/MCP/worker 不缓存，无需重启。未保存时回退 BROWSER_ENGINE 默认值；已打开会话和运行中的任务不切换。许可证始终仅来自本机环境配置/官方缓存，不经管理接口回传。
-- BROWSER_ENGINE 默认为 playwright；显式 cloakbrowser 时需 CLOAKBROWSER_LICENSE_KEY 或官方登录缓存，禁止自动注册/交互登录，失败不得静默降级。humanize、代理、locale、timezone 的 CLOAKBROWSER_* 配置仅用于 Cloak 引擎。
-- 子进程不加载 app.config/.env；runner 仅额外传 ATP_BROWSER_OPTIONS 和 ATP_BROWSER_LICENSE_KEY，并明确加入 backend 的 PYTHONPATH。健康状态和 MCP 状态不回传密钥或代理内容。
-- 固定 cloakbrowser==0.7.2、playwright==1.64.1（发行包要求 >=1.53,<1.65）；升级后须安装匹配的 Chromium，并验证内部 enableRecorder 协议。官方许可证和浏览器下载需用户已有授权，不自动注册邮箱或购买。
+- `app/engine/browser.py` 统一 Playwright Chromium 启动与资源清理。探索、试跑、执行、录制和账号绑定共用该层，用户脚本的 `page/context/browser` 与 `expect` 保持兼容。
+- `browser_setting_service.get_browser_options()` 在每次启动前按客户端池策略读取配置，已有会话沿用启动时的配置。子进程经 `ATP_BROWSER_OPTIONS` 接收配置，不读取后端 .env。
+- Playwright 固定为 1.64.1。升级时安装匹配的 Chromium，并验证录制的 `showRecorder` 协议。
 
 ## 低负载采集运行时
 

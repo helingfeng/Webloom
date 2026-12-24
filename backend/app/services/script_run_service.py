@@ -41,7 +41,6 @@ async def start_script_execution(
     *,
     mode: Literal["manual", "mock"] = "manual",
     inputs: dict[str, Any] | None = None,
-    headless: bool | None = None,
     on_created: Callable[[Execution], None] | None = None,
 ) -> Execution:
     """创建 pending 状态 Execution 并入队，立即返回。
@@ -65,12 +64,11 @@ async def start_script_execution(
             "code",
             "outputs",
             "inherit_global",
+            "binding_ids",
             "run_mode",
         )
     }
-    snapshot.update(
-        inputs=definitions, headless=script.headless if headless is None else headless
-    )
+    snapshot["inputs"] = definitions
     execution = Execution(
         target_type="script",
         target_id=script.id,
@@ -90,7 +88,7 @@ async def start_script_execution(
     await db.refresh(execution)
 
     try:
-        await enqueue_script_run(execution.id, headless_override=headless)
+        await enqueue_script_run(execution.id)
     except QueueUnavailableError:
         execution.status = "failed"
         execution.logs = "Error: 执行队列不可用，请确认 Redis 与执行 worker 已启动\n"
@@ -100,9 +98,7 @@ async def start_script_execution(
     return execution
 
 
-async def run_script_execution(
-    execution_id: int, headless_override: bool | None = None
-) -> dict:
+async def run_script_execution(execution_id: int) -> dict:
     """worker job：执行单个脚本并回写终态。幂等：非 pending 状态直接返回。
 
     日志经 ExecutionLogBus 实时推送 + 增量落库；终态回写不整体覆写 logs，
@@ -131,11 +127,13 @@ async def run_script_execution(
             execution.started_at = datetime.now()
             await session.commit()
 
-            script = (
-                Script(id=execution.target_id, **execution.script_snapshot)
-                if execution.script_snapshot
-                else await script_service.get_script(session, execution.target_id)
-            )
+            if execution.script_snapshot:
+                snapshot = dict(execution.script_snapshot)
+                snapshot.pop("headless", None)
+                snapshot.pop("media_scan", None)
+                script = Script(id=execution.target_id, **snapshot)
+            else:
+                script = await script_service.get_script(session, execution.target_id)
             if script is None:
                 raise RuntimeError(f"脚本 {execution.target_id} 不存在（可能已被删除）")
 
@@ -144,11 +142,30 @@ async def run_script_execution(
             if script.inherit_global:
                 headers, gvars, local_storage, cookies = (
                     await global_variable_service.get_active_globals_grouped(
-                        session, effective_start_url(script.start_url, task_inputs)
+                        session,
+                        effective_start_url(script.start_url, task_inputs),
+                        binding_ids=getattr(script, "binding_ids", None) or None,
                     )
                 )
             else:
                 headers, gvars, local_storage, cookies = {}, {}, {}, []
+
+            from app.engine.douyin_public import PUBLIC_DOUYIN_MARKER, normalize_douyin_profile_url
+            from app.models.account_binding import AccountBinding
+
+            if not script.inherit_global and PUBLIC_DOUYIN_MARKER in script.code and script.binding_ids:
+                normalize_douyin_profile_url(effective_start_url(script.start_url, task_inputs))
+                viewer = await session.get(AccountBinding, script.binding_ids[0])
+                if viewer is None or viewer.platform != "douyin" or not viewer.enabled or viewer.last_probe_status == "invalid":
+                    raise ValueError("请在账号绑定中登录抖音主站，并为公开采集任务选择有效的访客账号")
+                state = viewer.storage_state or {}
+                cookies = state.get("cookies", [])
+                local_storage = {
+                    item["name"]: item.get("value", "")
+                    for origin in state.get("origins", [])
+                    if origin.get("origin") == "https://www.douyin.com"
+                    for item in origin.get("localStorage", []) if item.get("name")
+                }
 
             view_data = (
                 await data_view_service.collect_view_data_cached(session)
@@ -169,11 +186,8 @@ async def run_script_execution(
                 global_local_storage=local_storage,
                 global_cookies=cookies,
                 data_views=view_data,
-                headless=(
-                    headless_override
-                    if headless_override is not None
-                    else script.headless
-                ),
+                **({"media_scan": execution.script_snapshot["media_scan"]}
+                   if (execution.script_snapshot or {}).get("media_scan") else {}),
             )
             execution.status = "success"
             execution.outputs = outputs
@@ -192,4 +206,17 @@ async def run_script_execution(
             await session.commit()
             await bus.close(publish_eof=True)  # EOF 在终态落库后发布
             cleanup_execution_temp_files(execution_id)
+        # 媒体作品数据自动入库（输出含作品数组时）；独立会话，失败不影响执行结果
+        if execution.status == "success":
+            try:
+                from app.services import execution_service as _exec_service
+                from app.services import media_service
+
+                async with AsyncSessionLocal() as media_session:
+                    fresh = await _exec_service.get_execution(media_session, execution_id)
+                    if fresh is not None:
+                        await media_session.commit()
+                        await media_service.ingest_scheduled_execution(media_session, fresh)
+            except Exception:
+                pass
         return {"status": execution.status}

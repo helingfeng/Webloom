@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { RouterView, useRoute } from 'vue-router'
-const route = useRoute()
+import { RouterView } from 'vue-router'
 import AppLayout from './components/AppLayout.vue'
 </script>
 
 <template>
-  <RouterView v-if="route.meta.publicPortal" />
-  <AppLayout v-else>
+  <AppLayout>
     <RouterView />
   </AppLayout>
 </template>

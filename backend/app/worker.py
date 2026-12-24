@@ -19,6 +19,7 @@ from sqlalchemy import select, or_
 
 from app.config import settings
 from app.database import AsyncSessionLocal, init_db
+from app.engine.media_scan import PUBLIC_DEEP_TIMEOUT
 from app.engine.runner import (
     cleanup_execution_temp_files,
     cleanup_orphan_execution_files,
@@ -39,11 +40,10 @@ PENDING_REENQUEUE_MIN_AGE = 60  # pending 超过该秒数才兜底重入队（�
 
 
 async def run_script_execution(
-    ctx: dict, execution_id: int, headless_override: bool | None = None
+    ctx: dict, execution_id: int, _legacy_headless_override: bool | None = None
 ) -> dict:
-    return await script_run_service.run_script_execution(
-        execution_id, headless_override
-    )
+    """兼容旧 Redis 作业的位置参数，模式取执行时选中的客户端配置。"""
+    return await script_run_service.run_script_execution(execution_id)
 
 
 def cleanup_orphan_files(max_age_seconds: int = ORPHAN_FILE_MAX_AGE) -> None:
@@ -159,8 +159,8 @@ class WorkerSettings:
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     max_jobs = settings.max_concurrent_executions
-    # 脚本层 120s 先触发 kill，留回写裕量；超过则 job 被 arq 取消（job 内已兜底落终态）
-    job_timeout = settings.script_execution_timeout + 30
+    # 各执行在脚本层按自身时限结束；队列上限留出最长任务的回写时间。
+    job_timeout = max(settings.script_execution_timeout, PUBLIC_DEEP_TIMEOUT) + 30
     keep_result = 0  # 结果已落 MySQL；job 结束后立即可复用 _job_id
     on_startup = on_startup
     on_shutdown = on_shutdown

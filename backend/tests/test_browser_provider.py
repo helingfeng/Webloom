@@ -1,70 +1,42 @@
-"""浏览器提供方边界：配置隔离、无交互授权、无静默降级和资源清理。"""
+"""Playwright 启动配置、子进程配置隔离和资源清理。"""
 
-import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 from app.engine.browser import (
     BrowserOptions,
-    BrowserLaunchError,
     launch_browser,
     managed_browser,
 )
 
 
-def install_fake_cloak(monkeypatch, launcher, resolver):
-    monkeypatch.setitem(
-        sys.modules, "cloakbrowser", SimpleNamespace(launch_async=launcher)
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "cloakbrowser.license",
-        SimpleNamespace(resolve_license_key=resolver),
-    )
+@pytest.mark.parametrize(
+    ("window_mode", "expected_headless"),
+    [("default", False), ("headed", False), ("headless", True)],
+)
+async def test_playwright_uses_client_proxy_and_window_mode(monkeypatch, window_mode, expected_headless):
+    import playwright.async_api
 
-
-async def test_cloak_receives_scoped_options_and_closes_once(monkeypatch):
     browser = SimpleNamespace(close=AsyncMock())
     launch = AsyncMock(return_value=browser)
-    install_fake_cloak(monkeypatch, launch, lambda key: key)
+    owner = SimpleNamespace(chromium=SimpleNamespace(launch=launch), stop=AsyncMock())
+    monkeypatch.setattr(
+        playwright.async_api,
+        "async_playwright",
+        lambda: SimpleNamespace(start=AsyncMock(return_value=owner)),
+    )
     options = BrowserOptions(
-        engine="cloakbrowser",
-        license_key="test-license",
         proxy_url="http://user:pass@proxy.test:8080",
+        window_mode=window_mode,
     )
     async with managed_browser(options, headless=False) as actual:
         assert actual is browser
-    assert launch.call_args.kwargs["humanize"] is True
-    assert launch.call_args.kwargs["headless"] is False
-    assert launch.call_args.kwargs["license_key"] == "test-license"
+    launch.assert_awaited_once_with(
+        headless=expected_headless,
+        proxy={"server": "http://proxy.test:8080", "username": "user", "password": "pass"},
+    )
     browser.close.assert_awaited_once()
-
-
-async def test_missing_license_fails_before_any_download_or_launch(monkeypatch):
-    launch = AsyncMock()
-    install_fake_cloak(monkeypatch, launch, lambda key: None)
-    with pytest.raises(BrowserLaunchError, match="缺少许可证"):
-        await launch_browser(BrowserOptions(engine="cloakbrowser"))
-    launch.assert_not_awaited()
-
-
-async def test_cloak_failure_redacts_secrets_without_fallback(monkeypatch):
-    launch = AsyncMock(
-        side_effect=RuntimeError("denied test-license at http://user:pass@proxy.test")
-    )
-    install_fake_cloak(monkeypatch, launch, lambda key: key)
-    with pytest.raises(BrowserLaunchError) as error:
-        await launch_browser(
-            BrowserOptions(
-                engine="cloakbrowser",
-                license_key="test-license",
-                proxy_url="http://user:pass@proxy.test",
-            )
-        )
-    assert "test-license" not in str(error.value) and "user:pass" not in str(
-        error.value
-    )
-    launch.assert_awaited_once()
+    owner.stop.assert_awaited_once()
 
 
 async def test_playwright_cleanup_on_launch_failure(monkeypatch):
@@ -88,18 +60,31 @@ async def test_playwright_cleanup_on_launch_failure(monkeypatch):
 
 def test_child_configuration_roundtrip_and_secret_free_status(monkeypatch):
     options = BrowserOptions(
-        engine="cloakbrowser",
-        license_key="test-license",
+        window_mode="headed",
         proxy_url="http://user:pass@proxy.test",
     )
     for key, value in options.to_subprocess_env().items():
         monkeypatch.setenv(key, value)
     assert BrowserOptions.from_subprocess_env() == options
-    assert "test-license" not in repr(options) and "user:pass" not in repr(options)
-    monkeypatch.setattr("importlib.util.find_spec", lambda name: object())
+    assert "user:pass" not in repr(options)
+    assert set(options.to_subprocess_env()) == {"ATP_BROWSER_OPTIONS"}
     status = options.public_status()
-    assert status["ready"] and status["license_configured"]
-    assert "test-license" not in str(status) and "user:pass" not in str(status)
+    assert status["ready"] and status["engine"] == "playwright"
+    assert "proxy.test" not in str(status)
+
+
+def test_old_browser_env_configuration_is_ignored(tmp_path):
+    from app.config import Settings
+
+    env_path = tmp_path / ".env"
+    env_path.write_text(
+        "BROWSER_ENGINE=cloakbrowser\nCLOAKBROWSER_LICENSE_KEY=legacy-test-value\n"
+        "CLOAKBROWSER_PROXY_URL=http://legacy.test:8080\nPLAYWRIGHT_TIMEOUT=1234\n",
+        encoding="utf-8",
+    )
+    settings = Settings(_env_file=env_path)
+    assert settings.playwright_timeout == 1234
+    assert "legacy-test-value" not in repr(settings)
 
 
 async def test_context_exception_still_closes_stock_browser(monkeypatch):
@@ -116,15 +101,15 @@ async def test_context_exception_still_closes_stock_browser(monkeypatch):
         lambda: SimpleNamespace(start=AsyncMock(return_value=owner)),
     )
     with pytest.raises(ValueError):
-        async with managed_browser(BrowserOptions()):
+        async with managed_browser(BrowserOptions(window_mode="headed")):
             raise ValueError("script failed")
+    assert owner.chromium.launch.call_args.kwargs["headless"] is False
     browser.close.assert_awaited_once()
     owner.stop.assert_awaited_once()
 
 
 async def test_recorder_uses_shared_engine_and_current_protocol(monkeypatch, tmp_path):
     from contextlib import asynccontextmanager
-    from app.config import settings
     from app.engine import browser as provider
     from app.services.recording_service import RecordingSession, _run_recorder
 
@@ -143,7 +128,7 @@ async def test_recorder_uses_shared_engine_and_current_protocol(monkeypatch, tmp
 
     @asynccontextmanager
     async def managed(options, *, headless):
-        seen["engine"], seen["headless"] = options.engine, headless
+        seen["headless"] = headless
         try:
             yield browser
         finally:
@@ -152,16 +137,15 @@ async def test_recorder_uses_shared_engine_and_current_protocol(monkeypatch, tmp
     monkeypatch.setattr(provider, "managed_browser", managed)
     monkeypatch.setattr(
         "app.services.recording_service.get_browser_options",
-        AsyncMock(return_value=settings.browser_options()),
+        AsyncMock(return_value=BrowserOptions()),
     )
     session = RecordingSession(1, "https://example.test", tmp_path / "record.py")
     await _run_recorder(session, {}, {"token": "test"}, [])
     assert seen == {
-        "engine": settings.browser_engine,
         "headless": False,
         "closed": True,
     }
-    assert channel.send.call_args.args[0:2] == ("enableRecorder", None)
+    assert channel.send.call_args.args[0:2] == ("showRecorder", None)
     assert channel.send.call_args.args[2]["language"] == "python-async"
     context.add_init_script.assert_awaited_once()
     page.goto.assert_awaited_once()

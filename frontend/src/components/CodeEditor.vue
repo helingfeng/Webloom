@@ -193,8 +193,8 @@ defineExpose({ format: handleFormat, formatting })
 <style scoped>
 .code-container {
   width: 100%;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
+  border: 1px solid #dce8e5;
+  border-radius: 10px;
   overflow: hidden;
 }
 
@@ -206,7 +206,7 @@ defineExpose({ format: handleFormat, formatting })
 }
 
 .format-hint {
-  color: #909399;
-  font-size: 12px;
+  color: #91a39d;
+  font-size: 11px;
 }
 </style>

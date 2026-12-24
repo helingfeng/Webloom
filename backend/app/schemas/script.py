@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Any, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class VariableDefinition(BaseModel):
@@ -19,6 +19,11 @@ class OutputDefinition(BaseModel):
 
 
 class ScriptBase(BaseModel):
+    @field_validator("binding_ids", mode="before")
+    @classmethod
+    def _binding_ids_default(cls, value):
+        return value or []
+
     workspace_id: int
     name: str
     description: str = ""
@@ -27,8 +32,8 @@ class ScriptBase(BaseModel):
     outputs: list[OutputDefinition] = Field(default_factory=list)
     code: str = ""
     inherit_global: bool = True
+    binding_ids: list[int] = Field(default_factory=list)
     run_mode: Literal["manual", "mock"] = "manual"
-    headless: bool = True
 
 
 class ScriptCreate(ScriptBase):
@@ -50,7 +55,6 @@ class ScriptOut(ScriptBase):
 class ScriptRunRequest(BaseModel):
     mode: Literal["manual", "mock"] | None = None
     inputs: dict[str, Any] = Field(default_factory=dict)
-    headless: bool | None = None
 
 
 class BatchDeleteIn(BaseModel):

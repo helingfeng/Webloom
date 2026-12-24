@@ -99,7 +99,7 @@ async def test_pending_stale_reenqueued(sqlite_session_maker, monkeypatch):
 
     enqueued: list[tuple[int, str]] = []
 
-    async def fake_script(eid, headless_override=None):
+    async def fake_script(eid):
         enqueued.append((eid, "script"))
 
     monkeypatch.setattr(worker_mod, "enqueue_script_run", fake_script)
@@ -127,7 +127,7 @@ async def test_recover_pending_noop_when_nothing_stale(
 
     enqueued: list[int] = []
 
-    async def fake_script(eid, headless_override=None):
+    async def fake_script(eid):
         enqueued.append(eid)
 
     monkeypatch.setattr(worker_mod, "enqueue_script_run", fake_script)

@@ -1,9 +1,8 @@
 import tempfile
 from pathlib import Path
 from pydantic_settings import BaseSettings
-from pydantic import SecretStr, Field
+from pydantic import Field, model_validator
 from typing import Literal
-from app.engine.browser import BrowserOptions
 from app.engine.collection import CollectionPolicy
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -19,15 +18,6 @@ class Settings(BaseSettings):
     script_execution_timeout: int = 120
     sql_query_timeout: int = 30
     sql_max_rows: int = 1000
-    headless: bool = True
-
-    browser_engine: Literal["playwright", "cloakbrowser"] = "playwright"
-    cloakbrowser_license_key: SecretStr = SecretStr("")
-    cloakbrowser_humanize: bool = True
-    cloakbrowser_proxy_url: SecretStr = SecretStr("")
-    cloakbrowser_locale: str | None = None
-    cloakbrowser_timezone: str | None = None
-
     collection_min_interval_seconds: float = Field(default=2, ge=0.1, le=60)
     collection_cooldown_seconds: int = Field(default=300, ge=30, le=86400)
     collection_max_requests: int = Field(default=50, ge=1, le=1000)
@@ -40,16 +30,6 @@ class Settings(BaseSettings):
             cooldown_seconds=self.collection_cooldown_seconds,
             max_requests=self.collection_max_requests,
             max_wait_seconds=self.collection_max_wait_seconds,
-        )
-
-    def browser_options(self) -> BrowserOptions:
-        return BrowserOptions(
-            engine=self.browser_engine,
-            humanize=self.cloakbrowser_humanize,
-            license_key=self.cloakbrowser_license_key.get_secret_value() or None,
-            proxy_url=self.cloakbrowser_proxy_url.get_secret_value() or None,
-            locale=self.cloakbrowser_locale,
-            timezone=self.cloakbrowser_timezone,
         )
 
     # ---- 执行后端：local 无外部队列；redis 使用独立 arq worker ----
@@ -68,9 +48,17 @@ class Settings(BaseSettings):
     database_pool_size: int = 20
     database_max_overflow: int = 40
 
-    # ---- 开放平台 ----
-    # 开放接口签名时间窗（秒），X-Timestamp 与服务器时间偏差超过该值拒绝
-    open_api_sign_ttl_seconds: int = 300
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_retired_settings(cls, values):
+        # 旧版 .env 可能保留已退出使用的配置，启动时忽略这些键。
+        if isinstance(values, dict):
+            values = {
+                key: value for key, value in values.items()
+                if key.lower() not in {"headless", "browser_engine", "open_api_sign_ttl_seconds"}
+                and not key.lower().startswith("cloakbrowser_")
+            }
+        return values
 
     class Config:
         env_file = BASE_DIR / ".env"

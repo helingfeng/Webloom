@@ -14,6 +14,7 @@ import {
 import SqlInput from '@/components/SqlInput.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatDateTime } from '@/utils/format'
+import { ArrowLeft, Search } from '@element-plus/icons-vue'
 import type {
   DatasourceColumn,
   QueryHistoryDetail,
@@ -238,244 +239,156 @@ function formatCell(value: any) {
 </script>
 
 <template>
-  <div class="workbench">
-    <div class="page-header">
-      <div class="header-left">
-        <el-button @click="router.push('/datasources')">
-          <el-icon><ArrowLeft /></el-icon> 返回
-        </el-button>
-        <h2>
-          {{ dsStore.currentDatasource?.name || '数据源' }}
-          <span class="ds-info">
-            {{ dsStore.currentDatasource?.user }}@{{ dsStore.currentDatasource?.host }}:{{ dsStore.currentDatasource?.port }}/{{ dsStore.currentDatasource?.database || '-' }}
-          </span>
-        </h2>
+  <div class="wb-page workbench">
+    <div class="wb-page-header workbench-head">
+      <div class="wb-page-header__main">
+        <el-button circle plain :icon="ArrowLeft" aria-label="返回数据源" @click="router.push('/datasources')" />
+        <span class="wb-page-icon"><el-icon><Coin /></el-icon></span>
+        <div class="workbench-head-copy">
+          <h2 class="wb-page-title">{{ dsStore.currentDatasource?.name || '数据源工作台' }}</h2>
+          <p class="wb-page-subtitle">
+            <span v-if="dsStore.currentDatasource" class="wb-chip is-primary"><el-icon><Link /></el-icon>{{ dsStore.currentDatasource.user }}@{{ dsStore.currentDatasource.host }}:{{ dsStore.currentDatasource.port }}/{{ dsStore.currentDatasource.database || '-' }}</span>
+            <span v-else>浏览数据库表结构并执行只读 SQL 查询。</span>
+          </p>
+        </div>
       </div>
-      <el-button :loading="testing" @click="handleTest">测试连接</el-button>
+      <div class="wb-page-actions">
+        <el-button :loading="testing" @click="handleTest"><el-icon><Connection /></el-icon> 测试连接</el-button>
+      </div>
     </div>
 
     <div class="workbench-layout">
-      <div class="table-panel">
-        <el-select
-          v-model="currentDatabase"
-          filterable
-          placeholder="选择数据库"
-          size="small"
-          :loading="databasesLoading"
-          style="width: 100%; margin-bottom: 10px"
-          @change="handleDatabaseChange"
-        >
-          <el-option
-            v-for="db in dsStore.databases"
-            :key="db"
-            :label="db"
-            :value="db"
-          />
-        </el-select>
-        <el-input
-          v-model="tableSearch"
-          placeholder="搜索表名"
-          clearable
-          size="small"
-          style="margin-bottom: 10px"
-        />
+      <aside class="wb-panel table-panel">
+        <div class="wb-panel__head table-panel-head">
+          <h3 class="wb-panel__title"><el-icon><Coin /></el-icon>数据库对象</h3>
+          <span class="wb-chip is-primary">{{ filteredTables.length }} / {{ dsStore.tables.length }}</span>
+        </div>
+        <div class="table-panel-controls">
+          <el-select v-model="currentDatabase" filterable placeholder="选择数据库" :loading="databasesLoading" style="width: 100%" @change="handleDatabaseChange">
+            <el-option v-for="db in dsStore.databases" :key="db" :label="db" :value="db" />
+          </el-select>
+          <el-input v-model="tableSearch" placeholder="搜索表名" clearable :prefix-icon="Search" />
+        </div>
         <div v-loading="dsStore.loading" class="table-list">
-          <div
-            v-for="t in filteredTables"
-            :key="t.name"
-            class="table-item"
-            :class="{ active: selectedTable === t.name }"
-            @click="loadTableSchema(t.name)"
-          >
-            <div class="table-item-main">
+          <div v-for="t in filteredTables" :key="t.name" class="table-item" :class="{ active: selectedTable === t.name }" @click="loadTableSchema(t.name)">
+            <span class="table-item-icon"><el-icon><Tickets /></el-icon></span>
+            <div class="table-item-copy">
               <span class="table-name">{{ t.name }}</span>
-              <el-tag v-if="t.table_type === 'VIEW'" size="small" type="warning">VIEW</el-tag>
-              <span v-else-if="t.table_rows !== null" class="table-rows">约 {{ t.table_rows }}</span>
+              <span v-if="t.comment" class="table-comment">{{ t.comment }}</span>
             </div>
-            <div v-if="t.comment" class="table-comment">{{ t.comment }}</div>
-            <el-button
-              class="insert-btn"
-              size="small"
-              text
-              type="primary"
-              title="插入到 SQL 编辑器"
-              @click.stop="insertTableToSql(t.name)"
-            >+</el-button>
+            <span v-if="t.table_type === 'VIEW'" class="wb-chip is-warning">VIEW</span>
+            <span v-else-if="t.table_rows !== null" class="table-rows">约 {{ t.table_rows }}</span>
+            <el-button class="insert-btn" size="small" text type="primary" title="插入到 SQL 编辑器" @click.stop="insertTableToSql(t.name)">+</el-button>
           </div>
-          <el-empty v-if="!dsStore.loading && !filteredTables.length" description="暂无表" :image-size="60" />
+          <el-empty v-if="!dsStore.loading && !filteredTables.length" description="暂无表" :image-size="58" />
         </div>
 
         <div v-if="selectedTable" class="schema-panel" v-loading="columnsLoading">
-          <h4>{{ selectedTable }} 结构</h4>
-          <el-table :data="tableColumns" size="small" max-height="260" border>
-            <el-table-column prop="name" label="字段" min-width="110" show-overflow-tooltip />
-            <el-table-column prop="column_type" label="类型" min-width="110" show-overflow-tooltip />
-            <el-table-column label="Key" width="60">
+          <div class="schema-head">
+            <h4>{{ selectedTable }}</h4>
+            <span class="wb-chip">{{ tableColumns.length }} 字段</span>
+          </div>
+          <el-table :data="tableColumns" size="small" max-height="240">
+            <el-table-column prop="name" label="字段" min-width="100" show-overflow-tooltip />
+            <el-table-column prop="column_type" label="类型" min-width="100" show-overflow-tooltip />
+            <el-table-column label="Key" width="56">
               <template #default="{ row }">
-                <el-tag v-if="row.column_key === 'PRI'" size="small" type="danger">PRI</el-tag>
-                <el-tag v-else-if="row.column_key" size="small" type="warning">{{ row.column_key }}</el-tag>
+                <span v-if="row.column_key === 'PRI'" class="wb-chip is-danger">PRI</span>
+                <span v-else-if="row.column_key" class="wb-chip is-warning">{{ row.column_key }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="可空" width="55">
-              <template #default="{ row }">{{ row.nullable ? '是' : '否' }}</template>
-            </el-table-column>
-            <el-table-column prop="comment" label="注释" min-width="100" show-overflow-tooltip />
+            <el-table-column label="可空" width="52"><template #default="{ row }">{{ row.nullable ? '是' : '否' }}</template></el-table-column>
+            <el-table-column prop="comment" label="注释" min-width="90" show-overflow-tooltip />
           </el-table>
         </div>
-      </div>
+      </aside>
 
-      <div class="query-panel">
-        <div class="editor-area">
+      <main class="query-panel">
+        <section class="wb-panel editor-area">
           <div class="editor-toolbar">
-            <span class="hint">Ctrl/⌘ + Enter 执行</span>
-            <el-button type="primary" :loading="executing" @click="handleExecute">
-              执行 SQL
-            </el-button>
+            <div>
+              <h3 class="wb-panel__title"><el-icon><EditPen /></el-icon>SQL 查询</h3>
+              <span class="wb-hint">Ctrl/⌘ + Enter 执行 · 仅允许只读语句</span>
+            </div>
+            <div class="wb-inline">
+              <span class="wb-chip is-primary">{{ currentDatabase || '默认数据库' }}</span>
+              <el-button type="primary" :loading="executing" @click="handleExecute"><el-icon><VideoPlay /></el-icon> 执行 SQL</el-button>
+            </div>
           </div>
-          <SqlInput
-            v-model="sql"
-            :rows="10"
-            placeholder="输入 SQL，如：SELECT * FROM your_table LIMIT 100"
-            @execute="handleExecute"
-          />
-        </div>
+          <SqlInput v-model="sql" :rows="10" placeholder="输入 SQL，如：SELECT * FROM your_table LIMIT 100" @execute="handleExecute" />
+        </section>
 
-        <div class="result-area">
+        <section class="wb-panel result-area">
           <el-tabs v-model="resultTab" class="result-tabs" @tab-change="handleTabChange">
             <el-tab-pane label="执行结果" name="result">
               <template v-if="result">
                 <div class="result-status">
-                  <el-tag v-if="result.success" type="success">成功</el-tag>
-                  <el-tag v-else type="danger">失败</el-tag>
+                  <span class="wb-chip" :class="result.success ? 'is-success' : 'is-danger'"><i class="wb-dot" />{{ result.success ? '成功' : '失败' }}</span>
                   <span class="status-item">耗时 {{ result.elapsed_ms }} ms</span>
-                  <span v-if="result.success && result.statement_type === 'query'" class="status-item">
-                    返回 {{ result.row_count }} 行
-                  </span>
-                  <span v-else-if="result.success" class="status-item">
-                    影响 {{ result.affected_rows }} 行
-                  </span>
-                  <el-tag v-if="result.truncated" type="warning">结果超过 1000 行，已截断</el-tag>
+                  <span v-if="result.success && result.statement_type === 'query'" class="status-item">返回 {{ result.row_count }} 行</span>
+                  <span v-else-if="result.success" class="status-item">影响 {{ result.affected_rows }} 行</span>
+                  <span v-if="result.truncated" class="wb-chip is-warning">结果超过 1000 行，已截断</span>
                 </div>
                 <pre v-if="result.error" class="error-block">{{ result.error }}</pre>
-                <el-table
-                  v-else-if="result.statement_type === 'query'"
-                  :data="resultRows"
-                  size="small"
-                  border
-                  max-height="420"
-                >
-                  <el-table-column
-                    v-for="(col, i) in result.columns"
-                    :key="col + i"
-                    :prop="col"
-                    :label="col"
-                    min-width="140"
-                    show-overflow-tooltip
-                  >
-                    <template #default="{ row }">
-                      {{ formatCell(row[col]) }}
-                    </template>
+                <el-table v-else-if="result.statement_type === 'query'" :data="resultRows" size="small" max-height="360">
+                  <el-table-column v-for="(col, i) in result.columns" :key="col + i" :prop="col" :label="col" min-width="140" show-overflow-tooltip>
+                    <template #default="{ row }">{{ formatCell(row[col]) }}</template>
                   </el-table-column>
                 </el-table>
               </template>
-              <el-empty v-else description="执行 SQL 后在此查看结果" :image-size="80" />
+              <el-empty v-else description="执行 SQL 后在此查看结果" :image-size="72" />
             </el-tab-pane>
 
             <el-tab-pane label="执行历史" name="history">
               <div class="history-toolbar">
-                <span class="status-item">共 {{ historyTotal }} 条，点击查看 SQL 与结果</span>
-                <el-button size="small" :disabled="!historyTotal" @click="handleClearHistory">
-                  清空历史
-                </el-button>
+                <span class="status-item">共 {{ historyTotal }} 条，点击行查看 SQL 与结果</span>
+                <el-button size="small" :disabled="!historyTotal" @click="handleClearHistory">清空历史</el-button>
               </div>
-              <el-table
-                :data="historyItems"
-                v-loading="historyLoading"
-                size="small"
-                border
-                @row-click="openHistoryDetail"
-                class="history-table"
-              >
-                <el-table-column label="时间" width="155">
-                  <template #default="{ row }">{{ formatDateTime(row.created_at) }}</template>
-                </el-table-column>
-                <el-table-column label="状态" width="70">
+              <el-table :data="historyItems" v-loading="historyLoading" size="small" class="history-table" @row-click="openHistoryDetail">
+                <el-table-column label="时间" width="150"><template #default="{ row }">{{ formatDateTime(row.created_at) }}</template></el-table-column>
+                <el-table-column label="状态" width="74"><template #default="{ row }"><span class="wb-chip" :class="row.success ? 'is-success' : 'is-danger'">{{ row.success ? '成功' : '失败' }}</span></template></el-table-column>
+                <el-table-column prop="sql" label="SQL" min-width="210" show-overflow-tooltip />
+                <el-table-column prop="database" label="库" width="100" show-overflow-tooltip />
+                <el-table-column label="结果" width="94"><template #default="{ row }"><span v-if="row.success && row.statement_type === 'query'">{{ row.row_count }} 行</span><span v-else-if="row.success">影响 {{ row.affected_rows }} 行</span><span v-else class="cell-error">-</span></template></el-table-column>
+                <el-table-column label="耗时" width="76"><template #default="{ row }">{{ row.elapsed_ms }} ms</template></el-table-column>
+                <el-table-column label="操作" width="176" fixed="right">
                   <template #default="{ row }">
-                    <el-tag :type="row.success ? 'success' : 'danger'" size="small">
-                      {{ row.success ? '成功' : '失败' }}
-                    </el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column prop="sql" label="SQL" min-width="240" show-overflow-tooltip />
-                <el-table-column prop="database" label="库" width="110" show-overflow-tooltip />
-                <el-table-column label="结果" width="100">
-                  <template #default="{ row }">
-                    <span v-if="row.success && row.statement_type === 'query'">{{ row.row_count }} 行</span>
-                    <span v-else-if="row.success">影响 {{ row.affected_rows }} 行</span>
-                    <span v-else class="cell-error">-</span>
-                  </template>
-                </el-table-column>
-                <el-table-column label="耗时" width="80">
-                  <template #default="{ row }">{{ row.elapsed_ms }} ms</template>
-                </el-table-column>
-                <el-table-column label="操作" width="180" fixed="right">
-                  <template #default="{ row }">
-                    <el-button size="small" text type="primary" @click.stop="openHistoryDetail(row)">详情</el-button>
-                    <el-button size="small" text type="primary" @click.stop="loadHistorySql(row)">载入编辑器</el-button>
-                    <el-button size="small" text type="danger" @click.stop="handleDeleteHistory(row)">删除</el-button>
+                    <div class="history-actions">
+                      <el-button size="small" text type="primary" @click.stop="openHistoryDetail(row)">详情</el-button>
+                      <el-button size="small" text type="primary" @click.stop="loadHistorySql(row)">载入</el-button>
+                      <el-button size="small" text type="danger" @click.stop="handleDeleteHistory(row)">删除</el-button>
+                    </div>
                   </template>
                 </el-table-column>
               </el-table>
-              <el-pagination
-                v-if="historyTotal > HISTORY_PAGE_SIZE"
-                v-model:current-page="historyPage"
-                :page-size="HISTORY_PAGE_SIZE"
-                :total="historyTotal"
-                layout="total, prev, pager, next"
-                style="margin-top: 10px; justify-content: flex-end"
-                @current-change="fetchHistory"
-              />
+              <div v-if="historyTotal > HISTORY_PAGE_SIZE" class="history-pagination">
+                <el-pagination v-model:current-page="historyPage" :page-size="HISTORY_PAGE_SIZE" :total="historyTotal" layout="total, prev, pager, next" background small @current-change="fetchHistory" />
+              </div>
             </el-tab-pane>
           </el-tabs>
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
 
-    <el-dialog v-model="historyDetailVisible" title="执行历史详情" width="85%">
-      <div v-loading="historyDetailLoading">
+    <el-dialog v-model="historyDetailVisible" title="执行历史详情" width="min(1100px, 94vw)">
+      <div v-loading="historyDetailLoading" class="history-detail">
         <template v-if="historyDetail">
           <div class="result-status">
-            <el-tag v-if="historyDetail.success" type="success">成功</el-tag>
-            <el-tag v-else type="danger">失败</el-tag>
+            <span class="wb-chip" :class="historyDetail.success ? 'is-success' : 'is-danger'"><i class="wb-dot" />{{ historyDetail.success ? '成功' : '失败' }}</span>
             <span class="status-item">{{ formatDateTime(historyDetail.created_at) }}</span>
             <span v-if="historyDetail.database" class="status-item">库：{{ historyDetail.database }}</span>
             <span class="status-item">耗时 {{ historyDetail.elapsed_ms }} ms</span>
-            <span v-if="historyDetail.success && historyDetail.statement_type === 'query'" class="status-item">
-              返回 {{ historyDetail.row_count }} 行
-            </span>
-            <span v-else-if="historyDetail.success" class="status-item">
-              影响 {{ historyDetail.affected_rows }} 行
-            </span>
-            <el-tag v-if="historyDetail.truncated" type="warning">结果超过 1000 行，已截断</el-tag>
+            <span v-if="historyDetail.success && historyDetail.statement_type === 'query'" class="status-item">返回 {{ historyDetail.row_count }} 行</span>
+            <span v-else-if="historyDetail.success" class="status-item">影响 {{ historyDetail.affected_rows }} 行</span>
+            <span v-if="historyDetail.truncated" class="wb-chip is-warning">结果超过 1000 行，已截断</span>
           </div>
           <pre class="sql-block">{{ historyDetail.sql }}</pre>
           <pre v-if="historyDetail.error" class="error-block">{{ historyDetail.error }}</pre>
           <template v-else-if="historyDetail.statement_type === 'query'">
-            <div v-if="historyDetail.rows.length < historyDetail.row_count" class="sample-tip">
-              历史记录仅保留前 {{ historyDetail.rows.length }} 行样本（当时共 {{ historyDetail.row_count }} 行）
-            </div>
-            <el-table :data="historyDetailRows" size="small" border max-height="420">
-              <el-table-column
-                v-for="(col, i) in historyDetail.columns"
-                :key="col + i"
-                :prop="col"
-                :label="col"
-                min-width="140"
-                show-overflow-tooltip
-              >
-                <template #default="{ row }">
-                  {{ formatCell(row[col]) }}
-                </template>
+            <div v-if="historyDetail.rows.length < historyDetail.row_count" class="sample-tip">历史记录仅保留前 {{ historyDetail.rows.length }} 行样本（当时共 {{ historyDetail.row_count }} 行）</div>
+            <el-table :data="historyDetailRows" size="small" max-height="420">
+              <el-table-column v-for="(col, i) in historyDetail.columns" :key="col + i" :prop="col" :label="col" min-width="140" show-overflow-tooltip>
+                <template #default="{ row }">{{ formatCell(row[col]) }}</template>
               </el-table-column>
             </el-table>
           </template>
@@ -487,225 +400,53 @@ function formatCell(value: any) {
 </template>
 
 <style scoped>
-.workbench {
-  display: flex;
-  flex-direction: column;
-  height: calc(100vh - 40px);
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 15px;
-}
-
-.header-left {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-}
-
-.header-left h2 {
-  margin: 0;
-  font-size: 18px;
-}
-
-.ds-info {
-  font-size: 13px;
-  font-weight: normal;
-  color: #909399;
-  margin-left: 8px;
-}
-
-.workbench-layout {
-  flex: 1;
-  display: flex;
-  gap: 15px;
-  min-height: 0;
-}
-
-.table-panel {
-  width: 280px;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  background-color: #fff;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  padding: 12px;
-  overflow: hidden;
-}
-
-.table-list {
-  flex: 1;
-  min-height: 120px;
-  overflow-y: auto;
-}
-
-.table-item {
-  position: relative;
-  padding: 6px 26px 6px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.table-item:hover {
-  background-color: #f5f7fa;
-}
-
-.table-item.active {
-  background-color: #ecf5ff;
-}
-
-.table-item-main {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.table-name {
-  font-size: 13px;
-  color: #303133;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.table-rows {
-  font-size: 11px;
-  color: #c0c4cc;
-}
-
-.table-comment {
-  font-size: 11px;
-  color: #909399;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.insert-btn {
-  position: absolute;
-  right: 2px;
-  top: 50%;
-  transform: translateY(-50%);
-  opacity: 0;
-}
-
-.table-item:hover .insert-btn {
-  opacity: 1;
-}
-
-.schema-panel {
-  flex-shrink: 0;
-  margin-top: 12px;
-  border-top: 1px solid #ebeef5;
-  padding-top: 10px;
-}
-
-.schema-panel h4 {
-  margin: 0 0 8px 0;
-  font-size: 13px;
-  color: #606266;
-}
-
-.query-panel {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 15px;
-}
-
-.editor-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.editor-toolbar .hint {
-  font-size: 12px;
-  color: #909399;
-}
-
-.result-area {
-  flex: 1;
-  min-height: 200px;
-  background-color: #fff;
-  border: 1px solid #dcdfe6;
-  border-radius: 4px;
-  padding: 12px;
-  overflow: auto;
-}
-
-.result-status {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
-.status-item {
-  font-size: 13px;
-  color: #606266;
-}
-
-.error-block {
-  background-color: #1e1e1e;
-  color: #f56c6c;
-  padding: 12px;
-  border-radius: 4px;
-  font-family: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-all;
-  margin: 0;
-}
-
-.result-tabs {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-}
-
-.result-tabs :deep(.el-tabs__content) {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
-.history-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-
-.history-table {
-  cursor: pointer;
-}
-
-.cell-error {
-  color: #c0c4cc;
-}
-
-.sql-block {
-  background-color: #f5f7fa;
-  border: 1px solid #ebeef5;
-  padding: 12px;
-  border-radius: 4px;
-  font-family: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
-  font-size: 12px;
-  white-space: pre-wrap;
-  word-break: break-all;
-  margin: 0 0 10px 0;
-}
-
-.sample-tip {
-  font-size: 12px;
-  color: #e6a23c;
-  margin-bottom: 8px;
+.workbench { height: calc(100vh - 100px); gap: 14px; }
+.workbench-head { flex-shrink: 0; }
+.workbench-head-copy { min-width: 0; }
+.workbench-head-copy .wb-page-subtitle { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.workbench-layout { display: flex; gap: 14px; min-height: 0; flex: 1; }
+.table-panel { width: 286px; flex-shrink: 0; display: flex; flex-direction: column; overflow: hidden; }
+.table-panel-head { padding: 12px 14px; }
+.table-panel-controls { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-bottom: 1px solid #edf4f2; }
+.table-list { flex: 1; min-height: 120px; overflow-y: auto; padding: 7px; }
+.table-item { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 30px 8px 8px; border-radius: 9px; cursor: pointer; transition: background-color .15s ease; }
+.table-item:hover { background: #f4f9f8; }
+.table-item.active { background: #e7f3f1; }
+.table-item-icon { width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; background: #f1f6f5; color: #7c928b; font-size: 13px; }
+.table-item.active .table-item-icon { background: #ffffff; color: #138575; }
+.table-item-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.table-name { font-size: 12px; color: #274c43; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-comment { font-size: 10px; color: #94a69f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-rows { font-size: 10px; color: #a3b3ae; white-space: nowrap; }
+.insert-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); opacity: 0; padding: 3px 5px !important; }
+.table-item:hover .insert-btn, .table-item.active .insert-btn { opacity: 1; }
+.schema-panel { flex-shrink: 0; max-height: 310px; margin: 0 10px 10px; padding-top: 10px; border-top: 1px solid #edf4f2; display: flex; flex-direction: column; min-height: 0; }
+.schema-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.schema-head h4 { margin: 0; color: #36574e; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.query-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.editor-area { padding: 14px 16px; }
+.editor-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.editor-toolbar > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.result-area { flex: 1; min-height: 210px; padding: 0 16px 16px; overflow: hidden; }
+.result-tabs { display: flex; flex-direction: column; height: 100%; }
+.result-tabs :deep(.el-tabs__header) { margin: 0 0 12px; padding-top: 4px; }
+.result-tabs :deep(.el-tabs__content) { flex: 1; min-height: 0; overflow: auto; }
+.result-status { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 10px; }
+.status-item { font-size: 11px; color: #71877f; }
+.error-block { margin: 0; padding: 13px; border-radius: 10px; background: #14332c; color: #ffb4b4; font-family: var(--wb-font-mono); font-size: 12px; line-height: 1.7; white-space: pre-wrap; word-break: break-all; }
+.history-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
+.history-table { cursor: pointer; }
+.history-actions { display: flex; align-items: center; gap: 1px; }
+.history-actions .el-button { margin-left: 0; }
+.cell-error { color: #c0c4cc; }
+.history-pagination { display: flex; justify-content: flex-end; margin-top: 10px; }
+.history-detail { min-height: 120px; }
+.sql-block { margin: 0 0 10px; padding: 12px 14px; border-radius: 10px; background: #f5faf8; border: 1px solid #e0ede9; color: #36574e; font-family: var(--wb-font-mono); font-size: 12px; line-height: 1.7; white-space: pre-wrap; word-break: break-all; }
+.sample-tip { padding: 8px 10px; margin-bottom: 8px; border-radius: 9px; background: #fdf6e8; color: #94671e; font-size: 11px; }
+@media (max-width: 980px) {
+  .workbench { height: auto; }
+  .workbench-layout { flex-direction: column; }
+  .table-panel { width: 100%; max-height: 360px; }
+  .query-panel { min-height: 650px; }
 }
 </style>

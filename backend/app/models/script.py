@@ -28,8 +28,15 @@ class Script(Base):
     inherit_global: Mapped[bool] = mapped_column(
         Boolean, default=True, comment="是否继承全局变量：1-继承/0-不继承"
     )
+    binding_ids: Mapped[list[int]] = mapped_column(
+        JSON,
+        default=list,
+        comment="使用账号绑定：每平台可指定一个绑定 ID（空为按域名匹配各平台最早启用绑定）",
+    )
     run_mode: Mapped[str] = mapped_column(String(16), default="manual", comment="运行方式：manual-手动")
-    headless: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否无头运行：1-是/0-否")
+    _legacy_headless: Mapped[bool] = mapped_column(
+        "headless", Boolean, default=True, comment="历史字段，窗口模式由客户端配置决定"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, comment="创建时间")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, onupdate=datetime.now, comment="更新时间"

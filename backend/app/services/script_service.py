@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.engine.runner import validate_script_code
 from app.engine.parameters import normalize_definitions
 from app.models.script import Script
-from app.models.collector import Collector
+from app.models.account_binding import AccountBinding
 from app.schemas.script import ScriptCreate, ScriptUpdate
 from app.services import workspace_service
 
@@ -33,11 +33,34 @@ async def _validate_workspace(db: AsyncSession, workspace_id: int) -> None:
         raise ValueError(f"项目空间 {workspace_id} 不存在")
 
 
+async def _validate_bindings(db: AsyncSession, binding_ids: list[int]) -> list[int]:
+    clean: list[int] = []
+    for item in binding_ids:
+        try:
+            bid = int(item)
+        except (TypeError, ValueError):
+            raise ValueError("账号绑定 ID 必须是整数") from None
+        if bid not in clean:
+            clean.append(bid)
+    if clean:
+        existing = dict((await db.execute(
+            select(AccountBinding.id, AccountBinding.platform).where(AccountBinding.id.in_(clean))
+        )).tuples().all())
+        missing = [i for i in clean if i not in existing]
+        if missing:
+            raise ValueError(f"账号绑定不存在：{', '.join(str(i) for i in missing)}")
+        if len(set(existing.values())) != len(clean):
+            raise ValueError("同一平台只能选择一个绑定账号")
+    return clean
+
+
 async def create_script(db: AsyncSession, script_in: ScriptCreate) -> Script:
     if script_in.code.strip():
         validate_script_code(script_in.code)
     await _validate_workspace(db, script_in.workspace_id)
-    script = Script(**_validated_payload(script_in))
+    payload = _validated_payload(script_in)
+    payload["binding_ids"] = await _validate_bindings(db, payload.get("binding_ids") or [])
+    script = Script(**payload)
     db.add(script)
     await db.commit()
     await db.refresh(script)
@@ -51,7 +74,9 @@ async def update_script(
         validate_script_code(script_in.code)
     if script_in.workspace_id != script.workspace_id:
         await _validate_workspace(db, script_in.workspace_id)
-    for key, value in _validated_payload(script_in).items():
+    payload = _validated_payload(script_in)
+    payload["binding_ids"] = await _validate_bindings(db, payload.get("binding_ids") or [])
+    for key, value in payload.items():
         setattr(script, key, value)
     await db.commit()
     await db.refresh(script)
@@ -59,7 +84,6 @@ async def update_script(
 
 
 async def delete_script(db: AsyncSession, script: Script) -> None:
-    await _ensure_not_published(db, [script.id])
     await db.delete(script)
     await db.commit()
 
@@ -70,25 +94,10 @@ async def batch_delete(db: AsyncSession, ids: list[int]) -> int:
     missing = [i for i in ids if i not in existing]
     if missing:
         raise ValueError(f"脚本不存在：{', '.join(str(i) for i in missing)}")
-    await _ensure_not_published(db, list(existing))
     unique_ids = list(existing)
     await db.execute(delete(Script).where(Script.id.in_(unique_ids)))
     await db.commit()
     return len(unique_ids)
-
-
-async def _ensure_not_published(db: AsyncSession, ids: list[int]) -> None:
-    bound = (
-        await db.execute(
-            select(Collector.name)
-            .where(Collector.script_id.in_(ids), Collector.archived.is_(False))
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if bound:
-        raise ValueError(
-            f"脚本已绑定采集接口「{bound}」，请先更换接口绑定的脚本或移除接口"
-        )
 
 
 def _validated_payload(payload: ScriptCreate | ScriptUpdate) -> dict:

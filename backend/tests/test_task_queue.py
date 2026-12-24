@@ -39,10 +39,10 @@ async def test_enqueue_script_run_uses_expected_job(monkeypatch):
         return pool
 
     monkeypatch.setattr(task_queue, "get_pool", fake_get_pool)
-    await task_queue.enqueue_script_run(7, headless_override=True)
+    await task_queue.enqueue_script_run(7)
     call = pool.calls[0]
     assert call["function"] == "run_script_execution"
-    assert call["args"] == (7, True)
+    assert call["args"] == (7,)
     assert call["_job_id"] == "exec:7"
 
 

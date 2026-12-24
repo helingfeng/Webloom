@@ -9,6 +9,7 @@ from app.database import engine, init_db
 from app.config import settings
 from app.mcp import mcp, mount_mcp
 from app.services.browser_authoring_service import browser_sessions
+from app.services import media_service
 from app.task_queue import start_execution_backend, stop_execution_backend
 
 
@@ -17,6 +18,7 @@ async def lifespan(app: FastAPI):
     await init_db()
     await start_execution_backend()
     sweeper = asyncio.create_task(browser_sessions.sweep())
+    media_service.start_scheduler()
     try:
         async with mcp.session_manager.run():
             yield
@@ -25,6 +27,7 @@ async def lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await sweeper
         await browser_sessions.close_all()
+        await media_service.stop_scheduler()
         await stop_execution_backend()
         await engine.dispose()
 

@@ -13,6 +13,8 @@ import sqlite3
 import time
 from urllib.parse import urldefrag, urljoin, urlsplit
 
+from app.engine.browser import BrowserOptions, create_browser_context
+
 
 class CollectionStopped(ValueError):
     """站点拒绝/限流或任务预算耗尽；不得自动重试整个脚本。"""
@@ -214,9 +216,23 @@ class CollectionRuntime:
         print(f"[collection] completed: {self.requests}/{self.policy.max_requests} 次主动操作")
 
 
-async def create_collection_context(browser, policy: CollectionPolicy, *, headers=None, cookies=None, local_storage=None, start_url="", timeout=60000):
+async def create_collection_context(
+    browser,
+    policy: CollectionPolicy,
+    *,
+    browser_options: BrowserOptions | None = None,
+    headers=None,
+    cookies=None,
+    local_storage=None,
+    start_url="",
+    timeout=60000,
+):
     """探索、试跑、正式执行、录制使用同一首屏登录态初始化顺序。"""
-    context = await browser.new_context(extra_http_headers=headers or None)
+    context = await create_browser_context(
+        browser,
+        browser_options or BrowserOptions(),
+        extra_http_headers=headers,
+    )
     try:
         if cookies:
             await context.add_cookies(cookies)

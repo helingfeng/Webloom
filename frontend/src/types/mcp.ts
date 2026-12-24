@@ -4,14 +4,11 @@ export interface McpTool {
   input_schema: Record<string, unknown>
 }
 
-export interface BrowserSetting {
-  engine: 'playwright' | 'cloakbrowser'
-  cloakbrowser_enabled: boolean
+export interface BrowserStatus {
+  engine: 'playwright'
   ready: boolean
-  cloakbrowser_installed: boolean
-  license_configured: boolean
-  humanize: boolean
   proxy_configured: boolean
+  identity_configured: boolean
   message: string
 }
 
@@ -22,7 +19,7 @@ export interface McpStatus {
     max_requests: number
     max_wait_seconds: number
   }
-  browser?: Omit<BrowserSetting, 'cloakbrowser_enabled'>
+  browser?: BrowserStatus
   server_name: string
   transport: string
   endpoint: { direct: string; proxied: string }

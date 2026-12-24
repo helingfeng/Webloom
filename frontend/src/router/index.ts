@@ -4,9 +4,6 @@ import HomeView from '../views/HomeView.vue'
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/collectors', component: () => import('../views/CollectorsView.vue') },
-    { path: '/collector-tasks', component: () => import('../views/CollectorTasksView.vue') },
-    { path: '/collection-portal', meta: { publicPortal: true }, component: () => import('../views/CollectionPortalView.vue') },
     {
       path: '/',
       name: 'home',
@@ -33,6 +30,26 @@ const router = createRouter({
       component: () => import('../views/ExecutionsView.vue'),
     },
     {
+      path: '/media/dashboard',
+      name: 'media-dashboard',
+      component: () => import('../views/media/MediaDashboardView.vue'),
+    },
+    {
+      path: '/media/accounts',
+      name: 'media-accounts',
+      component: () => import('../views/media/MediaAccountsView.vue'),
+    },
+    {
+      path: '/media/works',
+      name: 'media-works',
+      component: () => import('../views/media/MediaWorksView.vue'),
+    },
+    {
+      path: '/media/schedules',
+      name: 'media-schedules',
+      component: () => import('../views/media/MediaSchedulesView.vue'),
+    },
+    {
       path: '/workspaces',
       name: 'workspaces',
       component: () => import('../views/WorkspacesView.vue'),
@@ -41,6 +58,16 @@ const router = createRouter({
       path: '/global-variables',
       name: 'global-variables',
       component: () => import('../views/GlobalVariablesView.vue'),
+    },
+    {
+      path: '/account-bindings',
+      name: 'account-bindings',
+      component: () => import('../views/AccountBindingsView.vue'),
+    },
+    {
+      path: '/browser-proxies',
+      name: 'browser-proxies',
+      component: () => import('../views/BrowserProxiesView.vue'),
     },
     {
       path: '/datasources',
@@ -61,21 +88,6 @@ const router = createRouter({
       path: '/mcp',
       name: 'mcp',
       component: () => import('../views/McpView.vue'),
-    },
-    {
-      path: '/open-apps',
-      name: 'open-apps',
-      component: () => import('../views/OpenAppsView.vue'),
-    },
-    {
-      path: '/open-logs',
-      name: 'open-logs',
-      component: () => import('../views/OpenLogsView.vue'),
-    },
-    {
-      path: '/open-docs',
-      name: 'open-docs',
-      component: () => import('../views/OpenDocsView.vue'),
     },
   ],
 })

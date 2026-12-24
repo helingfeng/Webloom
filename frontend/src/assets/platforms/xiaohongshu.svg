@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>小红书创作者平台</title>
+  <defs>
+    <linearGradient id="xhs-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF4158"/>
+      <stop offset="1" stop-color="#C81734"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#xhs-bg)"/>
+  <path d="M17 24.5c4.9-3.4 9.8-3.4 14 0v18.8c-4.2-3.1-9.1-3.1-14 0V24.5Z" fill="#FFFFFF"/>
+  <path d="M47 24.5c-4.9-3.4-9.8-3.4-14 0v18.8c4.2-3.1 9.1-3.1 14 0V24.5Z" fill="#FFFFFF" opacity=".82"/>
+  <path d="M32 27.5v12" stroke="#D91B3E" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>
+</svg>

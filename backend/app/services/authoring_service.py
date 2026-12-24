@@ -27,7 +27,9 @@ async def preview_script(payload: ScriptCreate, inputs: dict) -> dict:
         async with AsyncSessionLocal() as db:
             headers, variables, storage, cookies = (
                 await global_variable_service.get_active_globals_grouped(
-                    db, effective_start_url(payload.start_url, values)
+                    db,
+                    effective_start_url(payload.start_url, values),
+                    binding_ids=payload.binding_ids or None,
                 )
             )
     # 试跑不启用实时截帧，不落库；随机 ID 避免与正式执行相互覆盖。
@@ -41,7 +43,6 @@ async def preview_script(payload: ScriptCreate, inputs: dict) -> dict:
                 global_vars=variables,
                 global_local_storage=storage,
                 global_cookies=cookies,
-                headless=True,
                 capture_frames=False,
             )
             return {"status": "success", "outputs": outputs, "logs": logs[-12000:]}

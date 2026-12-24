@@ -21,8 +21,8 @@ export interface Script {
   outputs: OutputDefinition[]
   code: string
   inherit_global: boolean
+  binding_ids: number[]
   run_mode: 'manual' | 'mock'
-  headless: boolean
   created_at: string
   updated_at: string
 }
@@ -36,14 +36,13 @@ export interface ScriptCreate {
   outputs?: OutputDefinition[]
   code?: string
   inherit_global?: boolean
+  binding_ids?: number[]
   run_mode?: 'manual' | 'mock'
-  headless?: boolean
 }
 
 export interface ScriptRunRequest {
   mode: 'manual' | 'mock'
   inputs: Record<string, any>
-  headless?: boolean
 }
 
 export interface ScriptRunResponse {

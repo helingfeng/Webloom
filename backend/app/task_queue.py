@@ -61,9 +61,7 @@ def job_key(execution_id: int) -> str:
     return f"{arq_constants.job_key_prefix}{_job_id(execution_id)}"
 
 
-async def enqueue_script_run(
-    execution_id: int, headless_override: bool | None = None
-) -> None:
+async def enqueue_script_run(execution_id: int) -> None:
     if settings.execution_backend == "local":
         from app.services.local_execution_service import local_executor
 
@@ -78,7 +76,6 @@ async def enqueue_script_run(
         await pool.enqueue_job(
             "run_script_execution",
             execution_id,
-            headless_override,
             _job_id=_job_id(execution_id),
         )
     except QueueUnavailableError:

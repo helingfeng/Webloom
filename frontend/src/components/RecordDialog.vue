@@ -189,30 +189,30 @@ defineExpose({ open })
 
 <style scoped>
 .record-hint {
-  color: #606266;
-  font-size: 13px;
-  line-height: 1.8;
-  margin: 0 0 15px 0;
+  margin: 0 0 15px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid #d6e9e4;
+  background: linear-gradient(90deg, #edf7f5, #f8fbfa);
+  color: #56716a;
+  font-size: 12px;
+  line-height: 1.75;
 }
-
-.record-actions {
-  margin-top: 15px;
-}
-
+.record-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .recording-status {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 20px 0;
-  color: #e6a23c;
-}
-
-.applied-globals {
-  margin-top: 10px;
-}
-
-.recorded-code :deep(.el-textarea__inner) {
-  font-family: 'Menlo', 'Monaco', 'Courier New', monospace;
+  color: #b47a17;
   font-size: 13px;
+}
+.applied-globals { margin-top: 10px; }
+.recorded-code :deep(.el-textarea__inner) {
+  font-family: var(--wb-font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  background: #f6faf9;
+  color: #294e44;
 }
 </style>

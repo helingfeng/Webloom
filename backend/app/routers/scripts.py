@@ -94,7 +94,6 @@ async def run_script_endpoint(
             script,
             mode=request.mode or "manual",
             inputs=request.inputs or {},
-            headless=script.headless if request.headless is None else request.headless,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

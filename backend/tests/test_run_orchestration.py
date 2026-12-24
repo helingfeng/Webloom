@@ -11,10 +11,6 @@ from app.task_queue import QueueUnavailableError
 
 
 def test_health_reports_queue_stats(monkeypatch):
-    from unittest.mock import AsyncMock
-    from app.engine.browser import BrowserOptions
-
-    monkeypatch.setattr(app_main, "get_browser_options", AsyncMock(return_value=BrowserOptions()))
     async def fake_stats():
         return {"available": False, "depth": None, "worker_alive": False}
 
@@ -25,6 +21,7 @@ def test_health_reports_queue_stats(monkeypatch):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["queue"] == {"available": False, "depth": None, "worker_alive": False}
+    assert body["browser"]["engine"] == "playwright"
 
 
 async def test_start_script_execution_enqueues_pending(db, monkeypatch):
@@ -42,17 +39,18 @@ async def test_start_script_execution_enqueues_pending(db, monkeypatch):
     await db.commit()
     await db.refresh(script)
 
-    enqueued: list[tuple[int, object]] = []
+    enqueued: list[int] = []
 
-    async def fake_enqueue(execution_id, headless_override=None):
-        enqueued.append((execution_id, headless_override))
+    async def fake_enqueue(execution_id):
+        enqueued.append(execution_id)
 
     monkeypatch.setattr(script_run_service, "enqueue_script_run", fake_enqueue)
     execution = await script_run_service.start_script_execution(
-        db, script, mode="manual", inputs={"a": 1}, headless=True
+        db, script, mode="manual", inputs={"a": 1}
     )
     assert execution.status == "pending"
-    assert enqueued == [(execution.id, True)]
+    assert enqueued == [execution.id]
+    assert "headless" not in execution.script_snapshot
 
 
 async def test_start_script_execution_marks_failed_when_queue_down(db, monkeypatch):
@@ -69,7 +67,7 @@ async def test_start_script_execution_marks_failed_when_queue_down(db, monkeypat
     await db.commit()
     await db.refresh(script)
 
-    async def broken_enqueue(execution_id, headless_override=None):
+    async def broken_enqueue(execution_id):
         raise QueueUnavailableError("connection refused")
 
     monkeypatch.setattr(script_run_service, "enqueue_script_run", broken_enqueue)

@@ -5,22 +5,25 @@ import os
 import sys
 import time
 import uuid
+from dataclasses import replace
 from typing import Callable
 from pathlib import Path
 from urllib.parse import urlparse
 from app.models.script import Script
 from app.config import settings
 from app.engine.parameters import effective_start_url
+from app.engine.media_scan import PUBLIC_DEEP_ACTION_LIMIT, PUBLIC_DEEP_TIMEOUT, public_deep_execution
 
 
 SCRIPT_TEMPLATE = """import asyncio
 import json
 import os
 from playwright.async_api import expect
-from app.engine.browser import BrowserOptions, managed_browser
+from app.engine.browser import BROWSER_ENGINE, BrowserOptions, managed_browser
 from app.engine.collection import CollectionPolicy, create_collection_context
 
 INPUTS = json.loads(os.environ.get("ATP_INPUTS", "{}"))
+MEDIA_SCAN = json.loads(os.environ.get("ATP_MEDIA_SCAN", "{}"))
 GLOBAL_HEADERS = json.loads(os.environ.get("ATP_GLOBAL_HEADERS", "{}"))
 GLOBAL_VARS = json.loads(os.environ.get("ATP_GLOBAL_VARS", "{}"))
 GLOBAL_LOCAL_STORAGE = json.loads(os.environ.get("ATP_GLOBAL_LOCAL_STORAGE", "{}"))
@@ -36,15 +39,20 @@ OUTPUTS = {}
 
 async def main():
     browser_options = BrowserOptions.from_subprocess_env()
-    print("[browser] " + browser_options.engine)
-    async with managed_browser(browser_options, headless=__HEADLESS__) as browser:
+    browser_options = await browser_options.resolve_identity()
+    print("[browser] " + BROWSER_ENGINE)
+    async with managed_browser(browser_options) as browser:
         context, COLLECT = await create_collection_context(
             browser, CollectionPolicy.from_env(),
+            browser_options=browser_options,
             headers=GLOBAL_HEADERS, cookies=GLOBAL_COOKIES,
             local_storage=GLOBAL_LOCAL_STORAGE, start_url=START_URL,
             timeout=__TIMEOUT__,
         )
         page = await context.new_page()
+        if MEDIA_SCAN:
+            scan_label = "增量查新" if MEDIA_SCAN["mode"] == "incremental" else "历史深扫"
+            print("[works] " + scan_label + "，本次页数预算 " + str(MEDIA_SCAN["page_limit"]))
 
         # 实时画面：CDP screencast 持续截帧写入临时文件，供前端轮询展示
         _frame_path = os.environ.get("ATP_FRAME_FILE", "")
@@ -85,13 +93,9 @@ if __name__ == "__main__":
 """
 
 
-def render_script_code(code: str, headless: bool = True) -> str:
-    return (
-        SCRIPT_TEMPLATE.replace("__HEADLESS__", str(headless))
-        .replace("__TIMEOUT__", str(settings.playwright_timeout))
-        .replace(
-            "__USER_CODE__", "\n".join("        " + line for line in code.splitlines())
-        )
+def render_script_code(code: str) -> str:
+    return SCRIPT_TEMPLATE.replace("__TIMEOUT__", str(settings.playwright_timeout)).replace(
+        "__USER_CODE__", "\n".join("        " + line for line in code.splitlines())
     )
 
 
@@ -166,13 +170,9 @@ async def execute_script_code(
     global_local_storage: dict[str, str] | None = None,
     global_cookies: list[dict] | None = None,
     data_views: dict | None = None,
-    headless: bool | None = None,
     capture_frames: bool = True,
+    media_scan: dict | None = None,
 ) -> tuple[str, dict]:
-    # 未显式指定时回退到全局配置（默认无窗口）
-    if headless is None:
-        headless = settings.headless
-
     # 输入变量中的 header/localStorage/cookie 注入浏览器，同名时覆盖全局变量（输入优先）
     input_headers, input_local_storage, input_cookies = _split_browser_inputs(
         script.inputs, inputs
@@ -202,9 +202,16 @@ async def execute_script_code(
     from app.services.browser_setting_service import get_browser_options
 
     browser_options = await get_browser_options()
-    full_code = render_script_code(script.code, headless)
+    browser_options = await browser_options.resolve_identity()
+    full_code = render_script_code(script.code)
     run_file = settings.executions_dir / f"run_{execution_id}_{uuid.uuid4().hex}.py"
     run_file.write_text(full_code, encoding="utf-8")
+
+    policy = settings.collection_policy()
+    timeout = settings.script_execution_timeout
+    if public_deep_execution(media_scan):
+        policy = replace(policy, max_requests=PUBLIC_DEEP_ACTION_LIMIT)
+        timeout = PUBLIC_DEEP_TIMEOUT
 
     env = {
         "PATH": os.environ.get("PATH", ""),
@@ -215,8 +222,9 @@ async def execute_script_code(
             else ""
         ),
         **browser_options.to_subprocess_env(),
-        **settings.collection_policy().to_env(),
+        **policy.to_env(),
         "ATP_INPUTS": json.dumps(inputs),
+        "ATP_MEDIA_SCAN": json.dumps(media_scan or {}),
         "ATP_GLOBAL_HEADERS": json.dumps(merged_headers),
         "ATP_GLOBAL_VARS": json.dumps(global_vars or {}),
         "ATP_GLOBAL_LOCAL_STORAGE": json.dumps(merged_local_storage),
@@ -245,7 +253,7 @@ async def execute_script_code(
             text = line.decode("utf-8", errors="replace")
             log_line = f"{prefix}{text}"
             logs.append(log_line)
-            if log_callback:
+            if log_callback and not text.startswith("__ATP_OUTPUTS__"):
                 log_callback(log_line)
 
     try:
@@ -255,6 +263,8 @@ async def execute_script_code(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=env,
+            # 默认 StreamReader 行限制 64KB；__ATP_OUTPUTS__ 大结果（如整页作品数据）会超限导致输出丢失
+            limit=16 * 1024 * 1024,
         )
 
         try:
@@ -263,7 +273,7 @@ async def execute_script_code(
                     read_stream(process.stdout, ""),
                     read_stream(process.stderr, ""),
                 ),
-                timeout=settings.script_execution_timeout,
+                timeout=timeout,
             )
         except asyncio.TimeoutError:
             process.kill()

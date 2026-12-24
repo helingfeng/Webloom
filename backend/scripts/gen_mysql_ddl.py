@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Integer, JSON, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, Integer, JSON, String, Text
 from sqlalchemy.dialects.mysql import BIGINT
 
 import app.models  # noqa: F401  注册所有模型到 Base.metadata
@@ -41,6 +41,8 @@ def type_text(t) -> str:
         return "json"
     if isinstance(t, DateTime):
         return "datetime"
+    if isinstance(t, Float):
+        return "double"
     if isinstance(t, String):
         return f"varchar({t.length})"
     if isinstance(t, BIGINT):

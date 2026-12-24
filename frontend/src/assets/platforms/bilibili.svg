@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>哔哩哔哩创作中心</title>
+  <defs>
+    <linearGradient id="bili-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#16C9F0"/>
+      <stop offset="1" stop-color="#0B84C4"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bili-bg)"/>
+  <rect x="14" y="21" width="36" height="24" rx="7" fill="#FFFFFF"/>
+  <path d="M28.6 27.9a1 1 0 0 1 1.5-.87l7.4 3.64a1 1 0 0 1 0 1.78l-7.4 3.64a1 1 0 0 1-1.5-.9v-7.3Z" fill="#0B84C4"/>
+  <circle cx="21" cy="48" r="2" fill="#FFFFFF" opacity=".55"/>
+  <circle cx="43" cy="48" r="2" fill="#FFFFFF" opacity=".55"/>
+</svg>

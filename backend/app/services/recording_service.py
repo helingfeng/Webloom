@@ -75,25 +75,26 @@ async def _run_recorder(
 
     session.output_file.write_text("", encoding="utf-8")
 
-    browser = None
     try:
-        async with managed_browser(
-            await get_browser_options(), headless=False
-        ) as browser:
+        options = await get_browser_options()
+        if options.window_mode == "headless":
+            raise ValueError("录制需要浏览器窗口，请将所选客户端的窗口模式设为有窗口或场景默认")
+        options = await options.resolve_identity()
+        async with managed_browser(options, headless=False) as browser:
             # 录制环境与脚本执行环境一致：注入公共 Header 全局变量
             context, collection = await create_collection_context(
                 browser, settings.collection_policy(), headers=headers,
                 cookies=cookies, local_storage=local_storage,
                 start_url=session.start_url, timeout=settings.playwright_timeout,
+                browser_options=options,
             )
-            # 启动 Inspector 录制器（内部协议，与 codegen CLI 同源）
+            # Playwright 1.64 的 codegen CLI 使用 BrowserContext.showRecorder。
             await context._impl_obj._channel.send(
-                "enableRecorder",
+                "showRecorder",
                 None,
                 {
                     "language": "python-async",
                     "mode": "recording",
-                    "codegenMode": "actions",
                     "handleSIGINT": False,
                     "outputFile": str(session.output_file),
                     "contextOptions": {},
@@ -107,7 +108,6 @@ async def _run_recorder(
             # 录制中的页面全部关闭（用户关掉了浏览器窗口）即结束
             while context.pages:
                 await asyncio.sleep(0.5)
-        browser = None
         await _finalize(session)
     except asyncio.CancelledError:
         session.status = "failed"

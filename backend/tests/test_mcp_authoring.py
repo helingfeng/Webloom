@@ -203,7 +203,6 @@ OUTPUTS["cookies"] = await context.cookies(START_URL)""",
         -uuid.uuid4().int,
         global_headers={"Authorization": "global-header"},
         global_local_storage={"token": "first-load-token"},
-        headless=True,
         capture_frames=False,
     )
     assert outputs["token"] == "first-load-token"

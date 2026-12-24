@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <title>抖音</title>
+  <defs>
+    <linearGradient id="dy-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FE2C55"/>
+      <stop offset="1" stop-color="#B9144A"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#dy-bg)"/>
+  <circle cx="22" cy="42.5" r="6.5" fill="#FFFFFF"/>
+  <path d="M28.5 42.5V20.5" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M28.5 21.5c6.6-3.4 11.4 1.1 16.5.2" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="42.5" cy="48" r="2" fill="#69DEB1" opacity=".85"/>
+</svg>

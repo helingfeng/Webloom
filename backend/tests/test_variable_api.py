@@ -1,4 +1,26 @@
-from test_open_platform import client
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import app.database as database
+from app.main import app
+
+
+@pytest.fixture
+def client(monkeypatch):
+    engine = create_async_engine("sqlite+aiosqlite://")
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def create_tables():
+        async with engine.begin() as conn:
+            await conn.run_sync(database.Base.metadata.create_all)
+
+    asyncio.run(create_tables())
+    monkeypatch.setattr(database, "AsyncSessionLocal", maker)
+    yield TestClient(app)
+    asyncio.run(engine.dispose())
 
 
 def test_list_masks_values_and_partial_update_preserves_secret(client):

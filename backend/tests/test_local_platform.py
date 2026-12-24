@@ -28,8 +28,6 @@ def server(folder, entrypoint="app.main:app"):
         "STORAGE_DIR": str(folder / "storage"),
         "SCRIPTS_DIR": str(folder / "storage/scripts"),
         "EXECUTIONS_DIR": str(folder / "runs"),
-        "BROWSER_ENGINE": "playwright",
-        "CLOAKBROWSER_LICENSE_KEY": "",
         "REDIS_URL": "redis://127.0.0.1:1/0",
         "MAX_CONCURRENT_EXECUTIONS": "2",
         "SCRIPT_EXECUTION_TIMEOUT": "20",
@@ -153,65 +151,16 @@ OUTPUTS["items"] = [{"title": value} for value in (await page.locator("article")
         }
         assert live_logs, "日志必须在任务结束之前增量落库"
 
-        app = success(client.post("/api/open-apps", json={"name": "离线调用应用"}))
-        auth = {"Authorization": f"Bearer {app['app_key']}.{app['app_secret']}"}
-        success(
-            client.post(
-                "/api/collectors",
-                json={
-                    "name": "离线图书接口",
-                    "slug": "local-demo",
-                    "script_id": script["id"],
-                    "app_ids": [app["id"]],
-                },
-            )
-        )
-        request = {"inputs": {"count": 1}, "wait_seconds": 0}
-        accepted = success(
-            client.post(
-                "/open/v1/collectors/local-demo/runs",
-                json=request,
-                headers={**auth, "Idempotency-Key": "offline-1"},
-            )
-        )
-        same = success(
-            client.post(
-                "/open/v1/collectors/local-demo/runs",
-                json=request,
-                headers={**auth, "Idempotency-Key": "offline-1"},
-            )
-        )
-        assert accepted["execution_id"] == same["execution_id"]
-        deadline = time.monotonic() + 20
-        while time.monotonic() < deadline:
-            detail = success(
-                client.get(
-                    accepted["result_url"], params={"wait_seconds": 1}, headers=auth
-                )
-            )
-            if detail["finished"]:
-                break
-        assert detail["status"] == "success", detail.get("error")
-        data = success(
-            client.get(accepted["data_url"], params={"field": "items"}, headers=auth)
-        )
-        assert data["items"] == [{"title": "book-one"}]
-        csv = client.get(
-            accepted["data_url"],
-            params={"field": "items", "format": "csv"},
-            headers=auth,
-        )
-        assert csv.is_success and "book-one" in csv.text
-        other = success(client.post("/api/open-apps", json={"name": "未授权应用"}))
-        assert (
-            client.get(
-                accepted["result_url"],
-                headers={
-                    "Authorization": f"Bearer {other['app_key']}.{other['app_secret']}"
-                },
-            ).status_code
-            == 404
-        )
+        for method, path in (
+            ("GET", "/api/collectors"),
+            ("GET", "/api/collector-tasks"),
+            ("GET", "/api/open-apps"),
+            ("GET", "/api/open-logs"),
+            ("GET", "/open/v1/tasks"),
+            ("POST", "/open/api/v1/collect/trigger"),
+        ):
+            assert client.request(method, path).status_code == 404
+
     with sqlite3.connect(tmp_path / "webloom.db") as db:
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     with server(tmp_path) as client:
@@ -219,7 +168,7 @@ OUTPUTS["items"] = [{"title": value} for value in (await page.locator("article")
             success(client.get(f"/api/scripts/{script['id']}"))["name"]
             == "离线图书目录"
         )
-        assert success(client.get(accepted["result_url"], headers=auth))["outputs"][
+        assert success(client.get(f"/api/executions/{task['execution_id']}"))["outputs"][
             "items"
         ] == [{"title": "book-one"}]
 
