@@ -4,165 +4,67 @@
 
 **让网页信息，织成可用数据。**
 
-“采”是采集，“织”是将零散信息组织成可复用的数据。Webloom 取自 Web 与 Loom（织机），Logo 以三条交织的信息线汇成整齐的数据单元，表达从网页到结构化数据的过程。
+Webloom 是一个以 MCP 为主入口的网页数据采集平台。用 AgentHarness 探索网页、编写并试跑 Playwright Python 脚本，再把验证过的脚本发布为采集接口。调用方可以提交任务并读取结构化结果，管理者可以查看执行日志、检查数据并导出 CSV 或 JSON。
 
-以 MCP 为主入口的网页数据采集平台：AgentHarness 根据提示词探索网页、编写和验证 Playwright Python 脚本，保存后可发布成对外采集接口。脚本创作规范内置 MCP，无需额外 Skills。
+- [快速启动](#快速启动)
+- [图文上手示例](#上手示例采集图书目录并发布接口)
+- [仅启动 MCP](#仅启动-mcp)
+- [MySQL 与 Redis 配置](#可选mysql-与-redis)
+- [开发检查](#开发检查)
 
-## 开源说明与贡献
+## 快速启动
 
-项目源码：[helingfeng/Webloom](https://github.com/helingfeng/Webloom)。欢迎交流使用经验、反馈问题，一起完善 Webloom。
+需要 Python 3.13，以及 Node.js 22.18.0 起的 22.x 或 24.12.0 及以上版本。默认使用 SQLite 和进程内执行器，启动完整平台只需下面两个终端。
 
-- 问题反馈与功能建议：请提交 [Issue](https://github.com/helingfeng/Webloom/issues)，附上复现步骤、版本和已脱敏的错误信息。
-- 代码与文档贡献：欢迎提交 [Pull Request](https://github.com/helingfeng/Webloom/pulls)，说明改动目的和验证结果；开发约定见 [AGENTS.md](AGENTS.md)。
-- 提交内容请勿包含账号密码、Cookie、Token、授权密钥或真实业务数据；截图和示例使用演示数据。
-- 开源许可证：本项目采用 [MIT License](LICENSE)，允许依许可证使用、修改和分发，包括商业用途；请保留版权及许可声明。第三方组件遵循各自的许可证和授权要求。
-
-## 合法使用与责任声明
-
-以下为负责任使用提醒，不构成 MIT 许可证的附加授权条件。
-
-Webloom 是通用网页数据采集工具，仅用于合法、获得授权的数据采集、开发测试和研究。使用前请确认目标网站的访问规则、授权范围和数据使用条件，并遵守适用法律法规。源码公开不代表已获得任何目标网站或数据权利人的授权。
-
-禁止使用本项目从事以下行为：
-
-- 未经授权访问系统、绕过登录或访问控制，窃取或使用他人的账号、Cookie、Token 等凭证。
-- 非法收集、买卖、泄露个人信息、商业秘密或其他受保护数据，侵犯隐私、知识产权及其他合法权益。
-- 通过恶意高频请求、并发轰炸或其他方式干扰目标服务，或利用采集接口开展攻击、欺诈等违法活动。
-
-请仅采集实现目的所必需的数据，妥善保护登录凭证和采集结果，合理设置访问频率、存储期限及对外接口权限。遇到验证码、访问拒绝、限流或明确禁止采集的提示时，应停止并核实授权，不得通过更换身份或凭证反复规避限制。
-
-使用者应对自身的采集、调用、存储和分发行为负责。项目维护者不认可、不支持任何非法用途；本说明不构成对具体采集行为合法性的保证，也不替代适用法律或相关授权约定。
-
-## 使用流程
-
-1. AgentHarness 连接 `http://127.0.0.1:8000/mcp`，完成页面探索、脚本试跑和保存。
-2. 在后台创建开放应用，再从脚本列表点击「发布接口」，选择授权应用并设置稳定的接口标识。
-3. 外部系统使用 Bearer 凭证调用接口，查询任务结果并分页读取数据。
-4. 在平台查看采集状态、失败原因、执行日志和结果表格，导出 CSV 或 JSON。
-
-| 页面 | 用途 |
-|---|---|
-| `/mcp` | MCP 接入与工具列表 |
-| `/scripts` | 脚本管理与运行 |
-| `/collectors` | 发布接口、查看参数与调用示例、在线调试 |
-| `/collector-tasks` | 采集任务、结果数据与日志 |
-| `/open-apps` | 应用凭证与启停管理 |
-| `/open-docs` | 开放接口接入文档 |
-| `/collection-portal` | 独立调用体验页：输入凭证后调用获授权接口 |
-
-完整的外部调用契约见 [采集接口接入指南](docs/collector-platform.md)。开发分层、执行引擎、数据源及原有管理功能见 [AGENTS.md](AGENTS.md)。
-
-第一次使用可先完成下方[图文上手示例](#上手示例采集图书目录并发布接口)。只需要 AI 创作脚本时，完成示例的前两步即可；发布和外部调用按需使用。
-
-## 环境与安装
-
-需要 Python 3.13、Node.js `^22.18.0` 或 `>=24.12.0`。默认使用 **SQLite + 本地执行器**，无需安装 MySQL、Redis，也无需启动独立 worker，适合快速部署与测试。MySQL 和 Redis 队列仍可按需启用。
+在第一个终端安装并启动后端。
 
 ```bash
 cd backend
-python3 -m venv venv
-./venv/bin/pip install -r requirements.txt
-./venv/bin/playwright install chromium
+python3.13 -m venv venv
+./venv/bin/python -m pip install -r requirements.txt
+./venv/bin/python -m playwright install chromium
 cp -n .env.example .env
-```
-
-新环境复制示例配置后即可启动。未设置 `DATABASE_URL` 时，自动在 `backend/storage/webloom.db` 创建数据库；不读取历史的 `backend/storage/app.db`。
-
-已有 `.env` 中的 MySQL 地址会继续生效。要切换为轻量测试环境，请在 `backend/.env` 中明确设置（以下相对路径适用于从 backend 目录启动）：
-
-```dotenv
-DATABASE_URL=sqlite+aiosqlite:///./storage/webloom.db
-EXECUTION_BACKEND=local
-```
-
-服务自动建表和执行幂等迁移。切换连接地址不会自动迁移或删除原数据库的数据；测试完成后可切回原连接。不要覆盖已有的本机凭证或提交真实 `.env`、数据库文件。
-
-也可以临时覆盖环境变量，直接体验而不编辑原 `.env`：
-
-```bash
-cd backend
-env EXECUTION_BACKEND=local DATABASE_URL=sqlite+aiosqlite:///./storage/webloom.db \
-  ./venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-切换执行后端前先停止原来的 API/MCP 服务和独立 worker，避免不同执行器同时处理同一个数据库中的任务。
-
-## 启动
-
-### 完整平台
-
-默认本地模式只需两个终端，无外部数据库或队列服务：
-
-```bash
-# 后端 API、MCP 与内置任务执行器（只运行一个服务进程）
-cd backend
 ./venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
+在第二个终端从仓库根目录启动前端。
+
 ```bash
-# 前端
 cd frontend
-npm install
-npm run dev -- --host 127.0.0.1
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-打开 `http://127.0.0.1:5173`。前端代理 `/api`（含 WebSocket）、`/open`、`/mcp`、`/storage` 到后端。检查 `GET http://127.0.0.1:8000/api/health`，队列应显示 `available=true`、`worker_alive=true`。
-
-本地模式还会显示 `execution_backend=local`、默认 `database=sqlite`。任务先保存到数据库，再由进程内执行器按 `MAX_CONCURRENT_EXECUTIONS` 调度；服务重启会将中断的 running 任务标为失败，并继续执行已保存的 pending 任务。日志通过数据库增量推送，无需 Redis。SQLite 使用 WAL 和锁等待以支持并发读写。
-
-本地执行器带进程锁：同一存储目录只允许一个完整应用或最小 MCP 进程，使用 `--workers 1`。修改执行代码后重启服务；正在运行的任务会中断，排队记录保留。备份 SQLite 时请先停止服务，再备份数据库文件及存储目录。
-
-### 可选：MySQL / Redis 部署
-
-数据库类型与执行后端独立选择：SQLite、MySQL 均可搭配 local 或 redis 模式。MySQL 需先建库，DSN 驱动使用 `mysql+aiomysql://`；建表参考见 `backend/mysql_ddl.sql`。
-
-```dotenv
-# backend/.env；填写自己的连接信息
-DATABASE_URL=mysql+aiomysql://user:password@127.0.0.1:3306/webloom?charset=utf8mb4
-EXECUTION_BACKEND=redis
-REDIS_URL=redis://:password@127.0.0.1:6379/0
-```
-
-Redis 模式下，先启动数据库和 Redis，再启动 API、前端以及**唯一的独立 worker**：
+打开 `http://127.0.0.1:5173` 进入管理后台。用下面的命令检查后端，默认配置下应看到 `database=sqlite`、`execution_backend=local` 和可用的任务队列。
 
 ```bash
-cd backend
-./venv/bin/python -m app.worker
+curl --fail http://127.0.0.1:8000/api/health
 ```
 
-API 和 worker 必须使用相同配置；worker 不带自动 reload，修改执行代码后需手动重启。Redis 模式不会在队列故障时自动切换为本地执行；提交失败返回 503。Redis URL 中的密码特殊字符需做 URL 编码。
+首次启动会创建 `backend/storage/webloom.db`。如果已有 `backend/.env`，启动时会使用其中的配置，切换数据库前请先查看下文的[运行配置](#运行配置)。
 
-### 仅 MCP 创作
+## 使用流程
 
-只需要 MCP 时可使用最小入口，不启动前端和管理 REST。默认 SQLite/local 模式同样支持保存和持久执行脚本，无需 MySQL、Redis 或 worker：
+1. 在后台打开「MCP 服务」，把 `http://127.0.0.1:8000/mcp` 配置到 AgentHarness，探索页面、试跑并保存脚本。创作规范已内置于 MCP。
+2. 在「开放应用」创建调用方凭证，再把已验证的脚本发布为采集接口，并授权应用。
+3. 调用方通过 API 或独立体验页提交任务，查询状态并读取结果。
+4. 在「采集任务与数据」查看日志和结果，按需导出 CSV 或 JSON。
 
-```bash
-cd backend
-./venv/bin/python -m uvicorn app.mcp_main:app --host 127.0.0.1 --port 8000
-```
+| 后台页面 | 用途 |
+| --- | --- |
+| `/mcp` | 查看 MCP 接入配置与工具 |
+| `/scripts` | 编辑、调试和运行脚本 |
+| `/collectors` | 发布采集接口、查看调用示例和参数契约 |
+| `/collector-tasks` | 查看任务、数据和日志 |
+| `/open-apps` | 管理调用应用与凭证 |
+| `/open-docs` | 查看开放接口文档 |
+| `/collection-portal` | 让调用方体验有权限的接口 |
 
-此入口与完整后端二选一使用同一端口。AgentHarness 配置：
-
-```json
-{"mcpServers":{"webloom":{"url":"http://127.0.0.1:8000/mcp"}}}
-```
-
-创作链路为 `open_page` / `browse_page` → `preview_script` → `create_script` / `update_script` → `close_page`。探索会话最多 4 个，空闲 10 分钟回收；试跑使用独立浏览器，代码须包含完整导航与采集步骤。启动单个 MCP 进程，避免会话分散。
-
-采集接口发布、开放应用与授权配置通过完整管理后台完成，MCP 仅提供脚本创作、验证、执行和全局变量管理。`run_script` 和已发布接口的持久任务使用选定的执行后端，只有 redis 模式需要 Redis 与独立 worker；使用 DATA_VIEWS 的脚本也通过持久任务验证。
-
-MCP 可直接管理全局变量与用户提供的登录态，无需额外 Skills：
-
-- `list_global_variables(domain, type, enabled, skip, limit)` 返回 `{items,total}` 元数据与 `has_value`，不含明文；domain 支持目标 URL，筛选包含通用/父域配置，limit 上限 100。
-- `create_global_variable(name, value, type, domain, ...)` 保存单个 Cookie、Header、localStorage 项或普通变量；先列表查重，同类型/名称/域名项通过更新替换。
-- `update_global_variable(var_id, ...)` 部分更新；未传 value 保留，空字符串清空，`enabled=false` 停用但保留值。
-- `delete_global_variable(var_id)` 删除配置，重复删除安全。
-
-Cookie 用 `type="cookie"`，Authorization 用 `type="header"`，浏览器存储用 `type="localStorage"`；`variable` 仅注入 `GLOBAL_VARS`，不会自动登录。登录态应绑定具体 domain，避免留空对所有站点生效；凭证只放 value，不写脚本、默认值、备注或输出。所有 MCP 列表/写入结果均不含 value，不提供明文读取工具。保存后新探索会话、试跑与继承全局变量的任务自动注入；已有探索会话需关闭重开。该工具集保存明确提供的值，不自动提取浏览器 Cookie，也不清除站点冷却。
+完整接口约定见[采集接口接入指南](docs/collector-platform.md)。
 
 ## 上手示例：采集图书目录并发布接口
 
-先按上文启动完整平台。下面用 [Books to Scrape](https://books.toscrape.com/) 的图书列表演示；这是供网页采集练习的示例站点，价格和评分不代表真实商品信息。
+先按[快速启动](#快速启动)运行完整平台。下面用 [Books to Scrape](https://books.toscrape.com/) 的图书列表演示；这是供网页采集练习的示例站点，价格和评分不代表真实商品信息。
 
 以下图片是当前前端的真实界面截图，书名、价格、应用和任务均为隔离的演示数据，并非目标站点的实际采集结果。
 
@@ -250,7 +152,7 @@ curl --fail-with-body \
   -o books.csv
 ```
 
-同一请求重试时保留原 `Idempotency-Key`，新的采集请求改用新键；同一键配上不同参数会返回 `409`。本机示例地址仅用于本地调用，对外部署方式见下方说明。
+同一请求重试时保留原 `Idempotency-Key`，新的采集请求改用新键；同一键配上不同参数会返回 `409`。对外提供 API 时请按[部署说明](#对外部署)配置访问地址。
 
 在「采集任务与数据」中，可按应用、接口和状态筛选任务，点击「查看数据 / 日志」查看表格、完整 JSON 和执行日志。管理端可导出所选字段的全部 CSV 或完整结果 JSON。
 
@@ -262,30 +164,70 @@ curl --fail-with-body \
 
 ![独立调用体验页：填写采集参数、查看历史任务和结果](docs/images/05-calling-portal.png)
 
-### 更新文档图片
+## 仅启动 MCP
 
-截图脚本使用当前前端、隔离的演示 API 响应和独立浏览器上下文，不连接真实业务 API，不创建平台记录，也不访问示例目标网站。只需安装后端依赖与 Chromium，并启动前端，然后在项目根目录运行：
-
-```bash
-backend/venv/bin/python backend/scripts/capture_readme.py
-# 前端使用其他端口时：
-# backend/venv/bin/python backend/scripts/capture_readme.py --base-url http://127.0.0.1:5174
-```
-
-图片保存到 `docs/images/`。更新前端界面或品牌后，可重新生成并检查这些图片。
-
-## 开发检查
+只需要 MCP 时可使用最小入口，不启动前端和管理 REST。默认 SQLite/local 模式同样支持保存和持久执行脚本，无需 MySQL、Redis 或 worker：
 
 ```bash
-# backend 目录；浏览器测试需已安装 Chromium
-./venv/bin/python -m pytest tests/ -q
-
-# frontend 目录
-npm run build
-npm run test:unit -- --run
+cd backend
+./venv/bin/python -m uvicorn app.mcp_main:app --host 127.0.0.1 --port 8000
 ```
 
-新增模型或修改模型后，运行 `backend/scripts/gen_mysql_ddl.py` 更新 DDL。更多开发约定以 AGENTS.md 为准。
+此入口与完整后端二选一使用同一端口。AgentHarness 配置：
+
+```json
+{"mcpServers":{"webloom":{"url":"http://127.0.0.1:8000/mcp"}}}
+```
+
+创作链路为 `open_page` / `browse_page` → `preview_script` → `create_script` / `update_script` → `close_page`。探索会话最多 4 个，空闲 10 分钟回收；试跑使用独立浏览器，代码须包含完整导航与采集步骤。启动单个 MCP 进程，避免会话分散。
+
+采集接口发布、开放应用与授权配置通过完整管理后台完成，MCP 仅提供脚本创作、验证、执行和全局变量管理。`run_script` 和已发布接口的持久任务使用选定的执行后端，只有 redis 模式需要 Redis 与独立 worker；使用 DATA_VIEWS 的脚本也通过持久任务验证。
+
+MCP 可直接管理全局变量与用户提供的登录态，无需额外 Skills：
+
+- `list_global_variables(domain, type, enabled, skip, limit)` 返回 `{items,total}` 元数据与 `has_value`，不含明文；domain 支持目标 URL，筛选包含通用/父域配置，limit 上限 100。
+- `create_global_variable(name, value, type, domain, ...)` 保存单个 Cookie、Header、localStorage 项或普通变量；先列表查重，同类型/名称/域名项通过更新替换。
+- `update_global_variable(var_id, ...)` 部分更新；未传 value 保留，空字符串清空，`enabled=false` 停用但保留值。
+- `delete_global_variable(var_id)` 删除配置，重复删除安全。
+
+Cookie 用 `type="cookie"`，Authorization 用 `type="header"`，浏览器存储用 `type="localStorage"`；`variable` 仅注入 `GLOBAL_VARS`，不会自动登录。登录态应绑定具体 domain，避免留空对所有站点生效；凭证只放 value，不写脚本、默认值、备注或输出。所有 MCP 列表/写入结果均不含 value，不提供明文读取工具。保存后新探索会话、试跑与继承全局变量的任务自动注入；已有探索会话需关闭重开。该工具集保存明确提供的值，不自动提取浏览器 Cookie，也不清除站点冷却。
+
+## 运行配置
+
+前端在开发时将 `/api`（含 WebSocket）、`/open`、`/mcp` 和 `/storage` 代理到后端。后端设置项见[环境变量示例](backend/.env.example)。
+
+### 默认的 SQLite 与本地执行器
+
+本地执行器把任务保存在数据库，并在服务进程内调度。服务重启后继续处理排队任务，将中断的运行标记为失败。同一存储目录只运行一个完整应用或最小 MCP 进程，请使用单 worker。备份 SQLite 前先停止服务，再备份数据库文件与存储目录。
+
+已有 MySQL 配置继续生效。切换连接地址不会自动迁移原有数据。如果要用独立 SQLite 库临时测试，可从 `backend/` 启动。
+
+```bash
+env EXECUTION_BACKEND=local DATABASE_URL=sqlite+aiosqlite:///./storage/webloom-test.db \
+  ./venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+切换执行后端前先停止原 API、MCP 服务和独立 worker，避免同时处理同一数据库内的任务。
+
+### 可选：MySQL 与 Redis
+
+数据库类型与执行后端独立选择：SQLite、MySQL 均可搭配 local 或 redis 模式。MySQL 需先建库，DSN 驱动使用 `mysql+aiomysql://`；建表参考见 `backend/mysql_ddl.sql`。
+
+```dotenv
+# backend/.env；填写自己的连接信息
+DATABASE_URL=mysql+aiomysql://user:password@127.0.0.1:3306/webloom?charset=utf8mb4
+EXECUTION_BACKEND=redis
+REDIS_URL=redis://:password@127.0.0.1:6379/0
+```
+
+Redis 模式下，先启动数据库和 Redis，再启动 API、前端以及**唯一的独立 worker**：
+
+```bash
+cd backend
+./venv/bin/python -m app.worker
+```
+
+API 和 worker 必须使用相同配置；worker 不带自动 reload，修改执行代码后需手动重启。Redis 模式不会在队列故障时自动切换为本地执行；提交失败返回 503。Redis URL 中的密码特殊字符需做 URL 编码。
 
 ## 对外部署
 
@@ -347,3 +289,59 @@ OUTPUTS["items"] = await page.locator("article").all_inner_texts()
 ```
 
 页面自身的资源加载、原生 `context.request`、`evaluate` 中的网络请求和自建浏览器不受主动操作节流；浏览器缓存和正常资源加载保持原生行为，不做全量路由拦截。使用上述入口、批量提取已有数据、限定分页范围并去重，减少重复请求。MCP 页面与健康接口展示当前策略；配置项见 `.env.example` 的 `COLLECTION_*`，修改后重启服务（Redis 模式还需重启唯一 worker）。
+
+## 开发检查
+
+```bash
+# backend 目录；浏览器测试需已安装 Chromium
+./venv/bin/python -m pytest tests/ -q
+
+# frontend 目录
+npm run build
+npm run test:unit -- --run
+```
+
+新增模型或修改模型后，运行 `backend/scripts/gen_mysql_ddl.py` 更新 DDL。更多开发约定见 [AGENTS.md](AGENTS.md)。
+
+| 目录 | 内容 |
+| --- | --- |
+| [backend/](backend/) | FastAPI、MCP 服务、Playwright 执行引擎和后端测试 |
+| [frontend/](frontend/) | Vue 3 管理后台、脚本编辑器与独立调用体验页 |
+| [docs/](docs/) | 采集接口接入指南与演示截图 |
+
+### 更新文档图片
+
+截图脚本使用当前前端、隔离的演示 API 响应和独立浏览器上下文，不连接真实业务 API，不创建平台记录，也不访问示例目标网站。只需安装后端依赖与 Chromium，并启动前端，然后在项目根目录运行：
+
+```bash
+backend/venv/bin/python backend/scripts/capture_readme.py
+# 前端使用其他端口时：
+# backend/venv/bin/python backend/scripts/capture_readme.py --base-url http://127.0.0.1:5174
+```
+
+图片保存到 `docs/images/`。更新前端界面或品牌后，可重新生成并检查这些图片。
+
+## 开源说明与贡献
+
+项目源码：[helingfeng/Webloom](https://github.com/helingfeng/Webloom)。欢迎交流使用经验、反馈问题，一起完善 Webloom。
+
+- 问题反馈与功能建议：请提交 [Issue](https://github.com/helingfeng/Webloom/issues)，附上复现步骤、版本和已脱敏的错误信息。
+- 代码与文档贡献：欢迎提交 [Pull Request](https://github.com/helingfeng/Webloom/pulls)，说明改动目的和验证结果；开发约定见 [AGENTS.md](AGENTS.md)。
+- 提交内容请勿包含账号密码、Cookie、Token、授权密钥或真实业务数据；截图和示例使用演示数据。
+- 开源许可证：本项目采用 [MIT License](LICENSE)，允许依许可证使用、修改和分发，包括商业用途；请保留版权及许可声明。第三方组件遵循各自的许可证和授权要求。
+
+## 合法使用与责任声明
+
+以下为负责任使用提醒，不构成 MIT 许可证的附加授权条件。
+
+Webloom 是通用网页数据采集工具，仅用于合法、获得授权的数据采集、开发测试和研究。使用前请确认目标网站的访问规则、授权范围和数据使用条件，并遵守适用法律法规。源码公开不代表已获得任何目标网站或数据权利人的授权。
+
+禁止使用本项目从事以下行为：
+
+- 未经授权访问系统、绕过登录或访问控制，窃取或使用他人的账号、Cookie、Token 等凭证。
+- 非法收集、买卖、泄露个人信息、商业秘密或其他受保护数据，侵犯隐私、知识产权及其他合法权益。
+- 通过恶意高频请求、并发轰炸或其他方式干扰目标服务，或利用采集接口开展攻击、欺诈等违法活动。
+
+请仅采集实现目的所必需的数据，妥善保护登录凭证和采集结果，合理设置访问频率、存储期限及对外接口权限。遇到验证码、访问拒绝、限流或明确禁止采集的提示时，应停止并核实授权，不得通过更换身份或凭证反复规避限制。
+
+使用者应对自身的采集、调用、存储和分发行为负责。项目维护者不认可、不支持任何非法用途；本说明不构成对具体采集行为合法性的保证，也不替代适用法律或相关授权约定。
